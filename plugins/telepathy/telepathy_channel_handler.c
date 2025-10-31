@@ -236,10 +236,10 @@ static void remmina_tp_channel_handler_get_contacts(TpConnection *connection, gu
 	dialog = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_YES_NO,
 		_("%s wants to share their desktop.\nDo you accept?"), chandler->alias);
 	g_signal_connect(G_OBJECT(dialog), "response", G_CALLBACK(remmina_tp_channel_handler_on_response), chandler);
-	g_signal_connect(G_OBJECT(dialog), "response", G_CALLBACK(gtk_widget_destroy), NULL);
+	g_signal_connect(G_OBJECT(dialog), "response", G_CALLBACK(gtk_window_destroy), NULL);
 	gtk_window_set_title(GTK_WINDOW(dialog), _("Desktop sharing invitation"));
 	remmina_plugin_telepathy_service->ui_register(dialog);
-	gtk_widget_show(dialog);
+	gtk_window_present(dialog);
 
 	token = (gchar*)tp_contact_get_avatar_token(contact);
 	if (token == NULL) {
@@ -257,7 +257,6 @@ static void remmina_tp_channel_handler_get_contacts(TpConnection *connection, gu
 		pixbuf = gdk_pixbuf_new_from_file(filename, NULL);
 		if (pixbuf) {
 			image = gtk_image_new_from_pixbuf(pixbuf);
-			gtk_widget_show(image);
 			g_object_unref(pixbuf);
 			gtk_message_dialog_set_image(GTK_MESSAGE_DIALOG(dialog), image);
 		}

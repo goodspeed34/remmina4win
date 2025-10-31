@@ -202,19 +202,19 @@ void gvnc_plugin_paste_text(RemminaProtocolWidget *gp, const gchar *text)
 	}
 }
 
-static void gvnc_plugin_clipboard_cb(GtkClipboard *cb, GdkEvent *event, RemminaProtocolWidget *gp)
+static void gvnc_plugin_clipboard_cb(GdkClipboard *cb, GdkEvent *event, RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
 	gchar *text;
 
 	REMMINA_PLUGIN_DEBUG("owner-change event received");
 
-	if (cb && gtk_clipboard_get_owner(cb) == (GObject *)gp)
-		return;
+	// if (cb && gtk_clipboard_get_owner(cb) == (GObject *)gp)
+	// 	return;
 
-	text = gtk_clipboard_wait_for_text(cb);
-	if (!text)
-		return;
+	// text = gtk_clipboard_wait_for_text(cb);
+	// if (!text)
+	// 	return; TODO GTK4
 
 	gvnc_plugin_paste_text(gp, text);
 	g_free(text);
@@ -222,15 +222,15 @@ static void gvnc_plugin_clipboard_cb(GtkClipboard *cb, GdkEvent *event, RemminaP
 
 
 /* text was actually requested */
-static void gvnc_plugin_clipboard_copy(GtkClipboard *clipboard G_GNUC_UNUSED, GtkSelectionData *data, guint info G_GNUC_UNUSED, RemminaProtocolWidget *gp)
-{
-	TRACE_CALL(__func__);
-	GVncPluginData *gpdata = GET_PLUGIN_DATA(gp);
+// static void gvnc_plugin_clipboard_copy(GdkClipboard *clipboard G_GNUC_UNUSED, GtkSelectionData *data, guint info G_GNUC_UNUSED, RemminaProtocolWidget *gp)
+// {
+// 	TRACE_CALL(__func__);
+// 	GVncPluginData *gpdata = GET_PLUGIN_DATA(gp);
 
-	if (!gpdata) return;
-	gtk_selection_data_set_text(data, gpdata->clipstr, -1);
-	REMMINA_PLUGIN_DEBUG("Text copied");
-}
+// 	if (!gpdata) return;
+// 	gtk_selection_data_set_text(data, gpdata->clipstr, -1);
+// 	REMMINA_PLUGIN_DEBUG("Text copied");
+// } //TODO gtk4
 
 static void gvnc_plugin_cut_text(VncDisplay *vnc G_GNUC_UNUSED, const gchar *text, RemminaProtocolWidget *gp)
 {
@@ -239,31 +239,31 @@ static void gvnc_plugin_cut_text(VncDisplay *vnc G_GNUC_UNUSED, const gchar *tex
 
 	REMMINA_PLUGIN_DEBUG("Got clipboard request for “%s”", text);
 
-	GtkClipboard *cb;
+	GdkClipboard *cb;
 	gsize a, b;
-	GtkTargetEntry targets[] = {
-		{ g_strdup("UTF8_STRING"),   0, 0 },
-		{ g_strdup("COMPOUND_TEXT"), 0, 0 },
-		{ g_strdup("TEXT"),	     0, 0 },
-		{ g_strdup("STRING"),	     0, 0 },
-	};
+	// GtkTargetEntry targets[] = {
+	// 	{ g_strdup("UTF8_STRING"),   0, 0 },
+	// 	{ g_strdup("COMPOUND_TEXT"), 0, 0 },
+	// 	{ g_strdup("TEXT"),	     0, 0 },
+	// 	{ g_strdup("STRING"),	     0, 0 },
+	// };
 
 	if (!text)
 		return;
 	g_free(gpdata->clipstr);
 	gpdata->clipstr = g_convert(text, -1, "utf-8", "iso8859-1", &a, &b, NULL);
 
-	if (gpdata->clipstr) {
-		cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+	// if (gpdata->clipstr) {
+	// 	cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
 
-		REMMINA_PLUGIN_DEBUG("setting clipboard with owner to owner %p", gp);
-		gtk_clipboard_set_with_owner(cb,
-					     targets,
-					     G_N_ELEMENTS(targets),
-					     (GtkClipboardGetFunc)gvnc_plugin_clipboard_copy,
-					     NULL,
-					     G_OBJECT(gp));
-	}
+	// 	REMMINA_PLUGIN_DEBUG("setting clipboard with owner to owner %p", gp);
+	// 	gtk_clipboard_set_with_owner(cb,
+	// 				     targets,
+	// 				     G_N_ELEMENTS(targets),
+	// 				     (GdkClipboardGetFunc)gvnc_plugin_clipboard_copy,
+	// 				     NULL,
+	// 				     G_OBJECT(gp));
+	// } TODO GTK4
 
 }
 
@@ -289,7 +289,7 @@ static void gvnc_plugin_on_bell(RemminaProtocolWidget *gp)
 
 	if (remmina_plugin_service->file_get_int(remminafile, "disableserverbell", FALSE))
 		return;
-	GdkWindow *window = gtk_widget_get_window(GTK_WIDGET(gp));
+	GdkSurface *window = gtk_widget_get_window(GTK_WIDGET(gp));
 
 	if (window)
 		gdk_window_beep(window);
@@ -666,7 +666,7 @@ static void gvnc_plugin_init(RemminaProtocolWidget *gp)
 	TRACE_CALL(__func__);
 	GVncPluginData *gpdata;
 
-	GtkClipboard *cb;
+	GdkClipboard *cb;
 
 	gpdata = g_new0(GVncPluginData, 1);
 	g_object_set_data_full(G_OBJECT(gp), "plugin-data", gpdata, g_free);
@@ -709,11 +709,11 @@ static void gvnc_plugin_init(RemminaProtocolWidget *gp)
 			 G_CALLBACK(gvnc_plugin_cut_text), gp);
 
 	/* Setup the clipboard */
-	cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-	gpdata->signal_clipboard = g_signal_connect(cb,
-						    "owner-change",
-						    G_CALLBACK(gvnc_plugin_clipboard_cb),
-						    gp);
+	// cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+	// gpdata->signal_clipboard = g_signal_connect(cb,
+	// 					    "owner-change",
+	// 					    G_CALLBACK(gvnc_plugin_clipboard_cb),
+	// 					    gp); TODO GTK4
 }
 
 static gboolean gvnc_plugin_open_connection(RemminaProtocolWidget *gp)
@@ -787,7 +787,6 @@ static gboolean gvnc_plugin_open_connection(RemminaProtocolWidget *gp)
 	vnc_display_set_zoom_level(VNC_DISPLAY(gpdata->vnc), opt_zoom);
 #endif
 	remmina_plugin_service->protocol_plugin_signal_connection_opened(gp);
-	gtk_widget_show_all(gpdata->box);
 	return TRUE;
 }
 

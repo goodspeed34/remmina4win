@@ -57,44 +57,48 @@ static void view_popup_menu_onDoSomething(GtkWidget *menuitem, gpointer userdata
 gboolean remmina_external_tools_from_filename(RemminaMain *remminamain, gchar* remminafilename)
 {
 	TRACE_CALL(__func__);
-	GtkWidget *menu, *menuitem;
+	GMenu *menu;
+	GMenuItem *menuitem;
 	gchar dirname[MAX_PATH_LEN];
 	gchar filename[MAX_PATH_LEN];
+	gchar action_name[MAX_PATH_LEN];
 	GDir* dir;
 	const gchar* name;
 
 	strcpy(dirname, REMMINA_RUNTIME_EXTERNAL_TOOLS_DIR);
 	dir = g_dir_open(dirname, 0, NULL);
+	GSimpleActionGroup* actions = g_simple_action_group_new();
+	gtk_widget_insert_action_group(GTK_WIDGET(remminamain->tree_files_list), "tools", G_ACTION_GROUP(actions));
 
 	if (dir == NULL)
 		return FALSE;
 
-	menu = gtk_menu_new();
+	GdkRectangle coords;
+	gtk_popover_get_pointing_to(remminamain->menu_popup, &coords);
+
+	menu = g_menu_new();
 
 	while ((name = g_dir_read_name(dir)) != NULL) {
 		if (!g_str_has_prefix(name, "remmina_"))
 			continue;
 		g_snprintf(filename, MAX_PATH_LEN, "%s/%s", dirname, name);
+		g_snprintf(action_name, MAX_PATH_LEN, "tools.%s", name+8);
 
-		menuitem = gtk_menu_item_new_with_label(name + 8);
-		g_object_set_data_full(G_OBJECT(menuitem), "remminafilename", g_strdup(remminafilename), g_free);
-		g_object_set_data_full(G_OBJECT(menuitem), "scriptfilename", g_strdup(filename), g_free);
-		g_object_set_data_full(G_OBJECT(menuitem), "scriptshortname", g_strdup(name), g_free);
-		g_signal_connect(menuitem, "activate", (GCallback)view_popup_menu_onDoSomething, NULL);
-		gtk_menu_shell_append(GTK_MENU_SHELL(menu), menuitem);
+		menuitem = g_menu_item_new(name + 8, action_name);
+		GSimpleAction *action = g_simple_action_new(name +8, NULL);
+		g_object_set_data_full(G_OBJECT(action), "remminafilename", g_strdup(remminafilename), g_free);
+		g_object_set_data_full(G_OBJECT(action), "scriptfilename", g_strdup(filename), g_free);
+		g_object_set_data_full(G_OBJECT(action), "scriptshortname", g_strdup(name), g_free);
+		g_action_map_add_action(G_ACTION_MAP(actions), G_ACTION(action));
+		g_signal_connect(action, "activate", (GCallback)view_popup_menu_onDoSomething, NULL);
+		g_menu_append_item(menu, menuitem);	
 	}
 	g_dir_close(dir);
 
-	gtk_widget_show_all(menu);
-
-	/* Note: event can be NULL here when called from view_onPopupMenu;
-	 *  gdk_event_get_time() accepts a NULL argument
-	 */
-#if GTK_CHECK_VERSION(3, 22, 0)
-	gtk_menu_popup_at_pointer(GTK_MENU(menu), NULL);
-#else
-	gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, 0, 0);
-#endif
+	GtkPopover* popover_menu = (GtkPopover*)gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+	gtk_widget_set_parent(GTK_WIDGET(popover_menu), remminamain->tree_files_list);
+	gtk_popover_set_pointing_to(popover_menu, &coords);
+	gtk_popover_popup(popover_menu);
 
 	return TRUE;
 }

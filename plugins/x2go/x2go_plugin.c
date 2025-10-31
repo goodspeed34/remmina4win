@@ -259,7 +259,7 @@ str2int_errno str2int(gint *out, gchar *s, gint base)
  *	if (response_id == GTK_RESPONSE_OK) { \n
  *		REMMINA_PLUGIN_DEBUG("OK!"); \n
  *	} \n
- *	gtk_widget_destroy(self); \n
+ *	gtk_window_destroy(self); \n
  *	return G_SOURCE_REMOVE; \n
  * }
  *
@@ -349,11 +349,11 @@ static gboolean rmplugin_x2go_open_dialog(X2GoCustomUserData *custom_data)
 					 custom_data);
 	} else {
 		g_signal_connect(G_OBJECT(widget_gtk_dialog), "response",
-				 G_CALLBACK(gtk_widget_destroy),
+				 G_CALLBACK(gtk_window_destroy),
 				 NULL);
 	}
 
-	gtk_widget_show_all(widget_gtk_dialog);
+	gtk_window_present(widget_gtk_dialog);
 
 	// Delete ddata object and reference 'dialog-data' in gp.
 	g_object_set_data(G_OBJECT(gp), "dialog-data", NULL);
@@ -453,7 +453,7 @@ static gboolean rmplugin_x2go_session_chooser_row_activated(GtkTreeView *treevie
 		// stored, a session is selected. So we use the gpointer as a gboolean.
 		SET_SESSION_SELECTED(gp, (gpointer) TRUE);
 		gtk_widget_hide(GTK_WIDGET(dialog));
-		gtk_widget_destroy(GTK_WIDGET(dialog));
+		gtk_window_destroy(GTK_WINDOW(dialog));
 	}
 
 	return G_SOURCE_REMOVE;
@@ -559,9 +559,9 @@ static GtkWidget* rmplugin_x2go_choose_session_dialog_factory(X2GoCustomUserData
 
 	GtkWidget *scrolled_window = gtk_scrolled_window_new(NULL, NULL);
 
-	gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(
+	gtk_box_prepend(GTK_BOX(gtk_dialog_get_content_area(
 				GTK_DIALOG(widget_gtk_dialog))
-			   ), GTK_WIDGET(scrolled_window), TRUE, TRUE, 5);
+			   ));
 
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW (scrolled_window),
 				       GTK_POLICY_AUTOMATIC,
@@ -603,7 +603,6 @@ static GtkWidget* rmplugin_x2go_choose_session_dialog_factory(X2GoCustomUserData
 	gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(tree_view), TRUE);
 	gtk_tree_view_set_headers_clickable (GTK_TREE_VIEW(tree_view), FALSE);
 	gtk_tree_view_set_enable_search(GTK_TREE_VIEW(tree_view), TRUE);
-	gtk_widget_show (tree_view);
 	gtk_container_add (GTK_CONTAINER(scrolled_window), tree_view);
 
 	GtkTreeViewColumn *tree_view_col = NULL;
@@ -1306,7 +1305,7 @@ static gboolean rmplugin_x2go_session_chooser_callback(X2GoCustomUserData* custo
 		// than 0 stored, a session is selected. So we use the gpointer as a gboolean.
 		SET_SESSION_SELECTED(gp, (gpointer) TRUE);
 
-		gtk_widget_destroy(GTK_WIDGET(self));
+		gtk_window_destroy(GTK_WINDOW(self));
 
 		return G_SOURCE_REMOVE;
 	}
@@ -1394,7 +1393,7 @@ static gboolean rmplugin_x2go_session_chooser_callback(X2GoCustomUserData* custo
 	// than 0 stored, a session is selected. So we use the gpointer as a gboolean.
 	SET_SESSION_SELECTED(gp, (gpointer) TRUE);
 
-	gtk_widget_destroy(GTK_WIDGET(self));
+	gtk_window_destroy(GTK_WINDOW(self));
 
 	return G_SOURCE_REMOVE;
 }
@@ -1456,7 +1455,7 @@ static void onMainThread_schedule_callback_and_wait(struct onMainThread_cb_data 
 	pthread_cleanup_push(onMainThread_cleanup_handler, d);
 	pthread_mutex_init(&d->mu, NULL);
 	pthread_mutex_lock(&d->mu);
-	gdk_threads_add_idle((GSourceFunc)onMainThread_cb, (gpointer) d);
+	//gdk_threads_add_idle((GSourceFunc)onMainThread_cb, (gpointer) d);
 
 	pthread_mutex_lock(&d->mu);
 
@@ -2715,7 +2714,6 @@ static void rmplugin_x2go_init(RemminaProtocolWidget *gp)
 
 	gpdata->socket = gtk_socket_new();
 	rm_plugin_service->protocol_plugin_register_hostkey(gp, gpdata->socket);
-	gtk_widget_show(gpdata->socket);
 
 	g_signal_connect(G_OBJECT(gpdata->socket), "plug-added",
 			 G_CALLBACK(rmplugin_x2go_on_plug_added), gp);

@@ -81,7 +81,6 @@ static PyObject* remmina_widget_pool_register_wrapper(PyObject* self, PyObject* 
 static PyObject* rcw_open_from_file_full_wrapper(PyObject* self, PyObject* args, PyObject* kwargs);
 static PyObject* remmina_public_get_server_port_wrapper(PyObject* self, PyObject* args, PyObject* kwargs);
 static PyObject* remmina_masterthread_exec_is_main_thread_wrapper(PyObject* self, PyObject* plugin);
-static PyObject* remmina_gtksocket_available_wrapper(PyObject* self, PyObject* plugin);
 static PyObject*
 remmina_protocol_widget_get_profile_remote_height_wrapper(PyObject* self, PyObject* args, PyObject* kwargs);
 static PyObject*
@@ -199,11 +198,6 @@ static PyMethodDef remmina_python_module_type_methods[] = {
 	 * Calls remmina_masterthread_exec_is_main_thread and returns its result.
 	 */
 	{ "masterthread_exec_is_main_thread", remmina_masterthread_exec_is_main_thread_wrapper, METH_VARARGS, NULL },
-
-	/**
-	 * Calls remmina_gtksocket_available and returns its result.
-	 */
-	{ "gtksocket_available", remmina_gtksocket_available_wrapper, METH_VARARGS, NULL },
 
 	/**
 	 * Calls remmina_protocol_widget_get_profile_remote_width and returns its result.
@@ -1097,12 +1091,6 @@ static PyObject* remmina_masterthread_exec_is_main_thread_wrapper(PyObject* self
 	return PyBool_FromLong(python_wrapper_get_service()->is_main_thread());
 }
 
-static PyObject* remmina_gtksocket_available_wrapper(PyObject* self, PyObject* plugin)
-{
-	TRACE_CALL(__func__);
-
-	return PyBool_FromLong(python_wrapper_get_service()->gtksocket_available());
-}
 
 static PyObject*
 remmina_protocol_widget_get_profile_remote_height_wrapper(PyObject* self, PyObject* args, PyObject* kwargs)

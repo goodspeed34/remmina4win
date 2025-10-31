@@ -129,7 +129,7 @@ if(NOT BUILD_SHARED_LIBS)
   set(BUILD_SHARED_LIBS ON)
 endif()
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Werror=incompatible-pointer-types")
+# set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Werror=incompatible-pointer-types") todo GTK4
 
 if(CMAKE_COMPILER_IS_GNUCC)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64" OR CMAKE_SYSTEM_PROCESSOR MATCHES
@@ -410,17 +410,17 @@ endif()
 include_directories(${GLib_INCLUDE_DIRS})
 include_directories(${GMODULE_INCLUDE_DIR})
 
-find_package(GTK3 3.14.0 REQUIRED)
-if(NOT GTK3_FOUND)
-  message(FATAL_ERROR "GTK3 library not found")
+find_package(GTK4 REQUIRED)
+if(NOT GTK4_FOUND)
+  message(FATAL_ERROR "GTK4 library not found")
 endif()
-include_directories(${GTK3_INCLUDE_DIRS})
+include_directories(${GTK4_INCLUDE_DIRS})
 
 pkg_check_modules(wayland-client wayland-client)
 if(wayland-client_FOUND)
   set(GTK_LIBRARIES
-      ${GTK3_LIBRARY}
-      ${GDK3_LIBRARY}
+      ${GTK4_LIBRARY}
+      ${GDK4_LIBRARY}
       ${GDKPixbuf_LIBRARY}
       ${Pango_LIBRARY}
       ${Cairo_LIBRARY}
@@ -434,8 +434,8 @@ if(wayland-client_FOUND)
   message(STATUS "Wayland library found.")
 else()
   set(GTK_LIBRARIES
-      ${GTK3_LIBRARY}
-      ${GDK3_LIBRARY}
+      ${GTK4_LIBRARY}
+      ${GDK4_LIBRARY}
       ${GDKPixbuf_LIBRARY}
       ${Pango_LIBRARY}
       ${Cairo_LIBRARY}
@@ -539,17 +539,6 @@ if(GCRYPT_FOUND)
   add_definitions(-DHAVE_LIBGCRYPT)
 endif()
 
-# avahi for discovery over mDNS/DNS-SD daemon
-if(UNIX AND NOT APPLE)
-  find_suggested_package(Avahi)
-  if(AVAHI_FOUND)
-    message(STATUS "AVAHI_INCLUDE_DIRS=${AVAHI_INCLUDE_DIRS}")
-    message(STATUS "AVAHI_LIBRARIES=${AVAHI_LIBRARIES}")
-    add_definitions(-DHAVE_LIBAVAHI_UI)
-    add_definitions(-DHAVE_LIBAVAHI_CLIENT)
-  endif()
-endif()
-
 option(WITH_ICON_CACHE "Generate the icon cache during install target" ON)
 if(WITH_ICON_CACHE)
   message(STATUS "Icon cache will be generated")
@@ -601,7 +590,7 @@ if(NOT FREEBSD)
   set(CMAKE_INSTALL_RPATH "\$ORIGIN/../${CMAKE_INSTALL_LIBDIR}:\$ORIGIN/..")
 endif()
 
-if(GTK3_FOUND)
+if(GTK4_FOUND)
   # pkg_check_modules(gio REQUIRED gio-2.0) pkg_check_modules(gio-unix REQUIRED
   # gio-unix-2.0)
   add_subdirectory(src)

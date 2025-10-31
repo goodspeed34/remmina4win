@@ -72,7 +72,6 @@ RemminaFilePlugin *remmina_plugin_manager_get_export_file_handler(RemminaFile *r
 RemminaSecretPlugin *remmina_plugin_manager_get_secret_plugin(void);
 const gchar *remmina_plugin_manager_get_canonical_setting_name(const RemminaProtocolSetting *setting);
 gboolean remmina_plugin_manager_is_encrypted_setting(RemminaProtocolPlugin *pp, const char *setting);
-gboolean remmina_gtksocket_available();
 gboolean remmina_plugin_manager_verify_duplicate_plugins(RemminaPlugin *test_plugin);
 void remmina_plugin_manager_toggle_checkbox(GtkCellRendererToggle *cell, gchar *path, GtkListStore *model);
 void remmina_plugin_manager_on_response(GtkDialog *dialog, gint response_id, gpointer user_data);

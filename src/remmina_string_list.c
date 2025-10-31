@@ -76,7 +76,6 @@ void remmina_string_list_on_cell_edited(GtkCellRendererText *cell, const gchar *
 		if (string_list->priv->validation_func) {
 			if (!((*string_list->priv->validation_func)(text, &error))) {
 				gtk_label_set_text(string_list->label_status, error);
-				gtk_widget_show(GTK_WIDGET(string_list->label_status));
 				g_free(error);
 			}else  {
 				gtk_widget_hide(GTK_WIDGET(string_list->label_status));
@@ -165,6 +164,15 @@ void remmina_string_list_on_action_remove(GtkWidget *widget, gpointer user_data)
 	}
 	gtk_widget_hide(GTK_WIDGET(string_list->label_status));
 	remmina_string_list_update_buttons_state();
+}
+
+
+/* Close the dialog */
+void remmina_string_list_on_action_save(GtkWidget *widget, gpointer user_data)
+{
+	TRACE_CALL(__func__);
+
+	gtk_window_destroy(GTK_WINDOW(string_list->dialog));
 }
 
 /* Load a string list by splitting a string value */
@@ -259,7 +267,6 @@ void remmina_string_list_set_titles(gchar *title1, gchar *title2)
 	/* Set title label */
 	if (title2 && strlen(title2) > 0) {
 		gtk_label_set_text(string_list->label_title, title2);
-		gtk_widget_show(GTK_WIDGET(string_list->label_title));
 	}else  {
 		gtk_widget_hide(GTK_WIDGET(string_list->label_title));
 	}
@@ -273,6 +280,14 @@ static void remmina_string_list_init(void)
 	/* When two columns are requested, show also the first column */
 	if (string_list->priv->two_columns)
 		gtk_cell_renderer_set_visible(GTK_CELL_RENDERER(string_list->cellrenderertext_item1), TRUE);
+	remmina_string_list_update_buttons_state();
+}
+
+void remmina_string_list_response (
+  GtkDialog* self,
+  gint response_id,
+  gpointer user_data
+){
 	remmina_string_list_update_buttons_state();
 }
 
@@ -299,14 +314,13 @@ GtkDialog* remmina_string_list_new(gboolean two_columns, const gchar *fields_sep
 	string_list->label_title = GTK_LABEL(GET_OBJECT("label_title"));
 	string_list->label_status = GTK_LABEL(GET_OBJECT("label_status"));
 
-	/* Connect signals */
-	gtk_builder_connect_signals(string_list->builder, NULL);
-	/* Initialize the window and load the values */
 	if (!fields_separator)
 		fields_separator = STRING_DELIMITOR2;
 	string_list->priv->fields_separator = fields_separator;
 	string_list->priv->two_columns = two_columns;
 	remmina_string_list_init();
+
+	g_signal_connect(G_OBJECT(string_list->dialog), "response", G_CALLBACK(gtk_window_destroy), NULL);
 
 	return string_list->dialog;
 }

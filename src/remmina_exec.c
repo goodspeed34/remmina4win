@@ -56,7 +56,6 @@
 #include "remmina_file_manager.h"
 #include "remmina_crypt.h"
 
-#include "remmina_icon.h"
 
 #ifdef SNAP_BUILD
 #   define ISSNAP "- SNAP Build -"
@@ -120,22 +119,6 @@ static gboolean disable_rcw_delete_confirm_cb(GtkWidget *widget, gpointer data)
 	return TRUE;
 }
 
-void remmina_exec_exitremmina_one_confirm()
-{
-	TRACE_CALL(__func__);
-	if (remmina_widget_pool_count() >1 || !remmina_main_get_window()) {
-		GtkWidget* dialog = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION,
-								GTK_BUTTONS_YES_NO,
-								_("Are you sure you want to fully quit Remmina?\n This will close any active connections."));
-				int response = gtk_dialog_run(GTK_DIALOG(dialog));
-				gtk_widget_destroy(dialog);
-				if (response != GTK_RESPONSE_YES)
-					return;
-	}
-	remmina_widget_pool_foreach(disable_rcw_delete_confirm_cb, NULL);
-	remmina_exec_exitremmina();
-}
-
 void remmina_application_condexit(RemminaCondExitType why)
 {
 	TRACE_CALL(__func__);
@@ -147,17 +130,14 @@ void remmina_application_condexit(RemminaCondExitType why)
 	switch (why) {
 	case REMMINA_CONDEXIT_ONDISCONNECT:
 		// A connection has disconnected, should we exit remmina ?
-		if (remmina_widget_pool_count() < 1 && !remmina_main_get_window() && !remmina_icon_is_available())
+		if (remmina_widget_pool_count() < 1 && !remmina_main_get_window())
 			remmina_exec_exitremmina();
 		break;
 	case REMMINA_CONDEXIT_ONMAINWINDELETE:
 		/* If we are in Kiosk mode, we just exit */
 		if (kioskmode && kioskmode == TRUE)
 			remmina_exec_exitremmina();
-		// Main window has been deleted
-		if (remmina_widget_pool_count() < 1 && !remmina_icon_is_available())
-			remmina_exec_exitremmina();
-		break;
+
 	case REMMINA_CONDEXIT_ONQUIT:
 		// Quit command has been sent from main window or appindicator/systray menu
 		// quit means QUIT.
@@ -425,10 +405,9 @@ void remmina_exec_command(RemminaCommandType command, const gchar* data)
 	case REMMINA_COMMAND_MAIN:
 		if (mainwindow) {
 			gtk_window_present(mainwindow);
-			gtk_window_deiconify(GTK_WINDOW(mainwindow));
 		}else  {
 			widget = remmina_main_new();
-			gtk_widget_show(widget);
+			gtk_widget_set_visible(widget, TRUE);
 		}
 		break;
 
@@ -439,11 +418,11 @@ void remmina_exec_command(RemminaCommandType command, const gchar* data)
 		prefdialog = remmina_pref_dialog_get_dialog();
 		if (prefdialog) {
 			gtk_window_present(GTK_WINDOW(prefdialog));
-			gtk_window_deiconify(GTK_WINDOW(prefdialog));
+			//gdk_toplevel_present(GTK_WINDOW(prefdialog));
 		}else  {
 			/* Create a new preference dialog */
 			widget = remmina_pref_dialog_new(atoi(data), NULL);
-			gtk_widget_show(widget);
+			gtk_widget_set_visible(widget, TRUE);
 		}
 		break;
 
@@ -462,7 +441,7 @@ void remmina_exec_command(RemminaCommandType command, const gchar* data)
 		}else  {
 			widget = remmina_file_editor_new_full(NULL, data);
 		}
-		gtk_widget_show(widget);
+		gtk_widget_set_visible(widget, TRUE);
 		break;
 
 	case REMMINA_COMMAND_CONNECT:
@@ -485,7 +464,7 @@ void remmina_exec_command(RemminaCommandType command, const gchar* data)
 					break;
 		widget = remmina_file_editor_new_from_filename(data);
 		if (widget)
-			gtk_widget_show(widget);
+			gtk_widget_set_visible(widget, TRUE);
 		break;
 
 	case REMMINA_COMMAND_ABOUT:
@@ -525,11 +504,9 @@ void remmina_exec_command(RemminaCommandType command, const gchar* data)
 		if (plugin) {
 			plugin->entry_func(plugin);
 		}else  {
-			widget = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR, GTK_BUTTONS_OK,
-				_("Plugin %s is not registered."), data);
-			g_signal_connect(G_OBJECT(widget), "response", G_CALLBACK(gtk_widget_destroy), NULL);
-			gtk_widget_show(widget);
-			remmina_widget_pool_register(widget);
+			widget = (GtkWidget*)gtk_alert_dialog_new(_("Plugin %s is not registered."), data);
+			gtk_alert_dialog_set_modal(GTK_ALERT_DIALOG(widget), TRUE);
+			gtk_alert_dialog_show(GTK_ALERT_DIALOG(widget), NULL);
 		}
 		break;
 

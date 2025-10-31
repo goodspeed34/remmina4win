@@ -96,16 +96,15 @@ void remmina_plugin_spice_file_transfer_new_cb(SpiceMainChannel *main_channel, S
 	widgets = remmina_plugin_spice_xfer_widgets_new(task);
 	g_hash_table_insert(gpdata->file_transfers, g_object_ref(task), widgets);
 
-	gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(gpdata->file_transfer_dialog))),
-		widgets->vbox,
-		TRUE, TRUE, 6);
+	gtk_box_prepend(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(gpdata->file_transfer_dialog))),
+		widgets->vbox);
 
 	g_signal_connect(task,
 		"notify::progress",
 		G_CALLBACK(remmina_plugin_spice_file_transfer_progress_cb),
 		gp);
 
-	gtk_widget_show(gpdata->file_transfer_dialog);
+	gtk_window_present(GTK_WINDOW(gpdata->file_transfer_dialog));
 }
 
 static RemminaPluginSpiceXferWidgets * remmina_plugin_spice_xfer_widgets_new(SpiceFileTransferTask *task)
@@ -127,7 +126,7 @@ static RemminaPluginSpiceXferWidgets * remmina_plugin_spice_xfer_widgets_new(Spi
 	gtk_widget_set_hexpand(widgets->progress, TRUE);
 	gtk_widget_set_valign(widgets->progress, GTK_ALIGN_CENTER);
 
-	widgets->cancel = gtk_button_new_from_icon_name("gtk-cancel", GTK_ICON_SIZE_SMALL_TOOLBAR);
+	widgets->cancel = gtk_button_new_from_icon_name("gtk-cancel");
 	g_signal_connect(widgets->cancel,
 		"clicked",
 		G_CALLBACK(remmina_plugin_spice_file_transfer_cancel_cb),
@@ -135,17 +134,11 @@ static RemminaPluginSpiceXferWidgets * remmina_plugin_spice_xfer_widgets_new(Spi
 	gtk_widget_set_hexpand(widgets->cancel, FALSE);
 	gtk_widget_set_valign(widgets->cancel, GTK_ALIGN_CENTER);
 
-	gtk_box_pack_start(GTK_BOX(widgets->hbox), widgets->progress,
-		TRUE, TRUE, 0);
-	gtk_box_pack_start(GTK_BOX(widgets->hbox), widgets->cancel,
-		FALSE, TRUE, 0);
+	gtk_box_prepend(GTK_BOX(widgets->hbox), widgets->progress);
+	gtk_box_prepend(GTK_BOX(widgets->hbox), widgets->cancel);
+	gtk_box_prepend(GTK_BOX(widgets->vbox), widgets->label);
+	gtk_box_prepend(GTK_BOX(widgets->vbox), widgets->hbox);
 
-	gtk_box_pack_start(GTK_BOX(widgets->vbox), widgets->label,
-		TRUE, TRUE, 0);
-	gtk_box_pack_start(GTK_BOX(widgets->vbox), widgets->hbox,
-		TRUE, TRUE, 0);
-
-	gtk_widget_show_all(widgets->vbox);
 
 	g_free(filename);
 
@@ -156,8 +149,7 @@ static void remmina_plugin_spice_xfer_widgets_free(RemminaPluginSpiceXferWidgets
 {
 	TRACE_CALL(__func__);
 
-	/* Child widgets will be destroyed automatically */
-	gtk_widget_destroy(widgets->vbox);
+	g_free(widgets->vbox); 
 	g_free(widgets);
 }
 

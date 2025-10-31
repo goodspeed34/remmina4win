@@ -199,8 +199,7 @@ remmina_plugin_sftp_init(RemminaProtocolWidget *gp)
 
 	gpdata->client = remmina_sftp_client_new();
 	gpdata->client->gp = gp;
-	gtk_widget_show(GTK_WIDGET(gpdata->client));
-	gtk_container_add(GTK_CONTAINER(gp), GTK_WIDGET(gpdata->client));
+	gtk_box_append(GTK_BOX(gp), GTK_WIDGET(gpdata->client));
 
 	remmina_ftp_client_set_show_hidden(REMMINA_FTP_CLIENT(gpdata->client),
 					   remmina_plugin_service->file_get_int(remminafile, "showhidden", FALSE));

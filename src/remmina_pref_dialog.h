@@ -51,12 +51,11 @@ typedef struct _RemminaPrefDialog {
 	GtkWidget *		dialog;
 	GtkNotebook *		notebook_preferences;
 
-	GtkFileChooser *	filechooserbutton_options_datadir_path;
+	GtkButton *	filechooserbutton_options_datadir_path;
 	GtkEntry *		entry_options_file_name;
-	GtkFileChooser *	filechooserbutton_options_screenshots_path;
+	GtkButton *	filechooserbutton_options_screenshots_path;
 	GtkEntry *		entry_options_screenshot_name;
 	GtkSwitch *		switch_appearance_grab_color;
-	GtkSwitch *		switch_options_deny_screenshot_clipboard;
 	GtkSwitch *		switch_options_remember_last_view_mode;
 	GtkSwitch *		switch_options_confirm_close;
 	GtkSwitch *		switch_security_use_primary_password;
@@ -100,12 +99,7 @@ typedef struct _RemminaPrefDialog {
 	GtkEntry *		entry_grab_color;
 	GtkButton *		button_options_recent_items_clear;
 	GtkButton *		button_options_resolutions;
-
-	GtkCheckButton *	checkbutton_applet_new_connection_on_top;
-	GtkCheckButton *	checkbutton_applet_hide_totals;
-	GtkCheckButton *	checkbutton_applet_disable_tray;
 	GtkCheckButton *	checkbutton_dark_theme;
-	GtkCheckButton *	checkbutton_applet_start_in_tray;
 
 	GtkButton *		button_keyboard_host_key;
 	GtkButton *		button_keyboard_fullscreen;
@@ -161,7 +155,7 @@ typedef struct _RemminaPrefDialog {
 	GtkColorButton *	colorbutton_color13;
 	GtkColorButton *	colorbutton_color14;
 	GtkColorButton *	colorbutton_color15;
-	GtkFileChooser *	button_term_cs;
+	GtkButton *			button_term_cs;
 	GtkButton *			button_term_cs_remover;
 
 	RemminaPrefDialogPriv * priv;

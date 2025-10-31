@@ -46,6 +46,7 @@
 #include "remmina_ftp_client.h"
 #include "remmina_masterthread_exec.h"
 #include "remmina/remmina_trace_calls.h"
+#include "remmina_log.h"
 
 /* -------------------- RemminaCellRendererPixbuf ----------------------- */
 /* A tiny cell renderer that extends the default pixbuf cell render to accept activation */
@@ -59,12 +60,19 @@
 #define REMMINA_IS_CELL_RENDERER_PIXBUF(obj) \
 	(G_TYPE_CHECK_INSTANCE_TYPE((obj), REMMINA_TYPE_CELL_RENDERER_PIXBUF))
 
+static GActionEntry right_click_actions[] = {
+	{ "download",  remmina_ftp_client_action_download,	NULL, NULL, NULL },
+	{ "upload_file",     remmina_ftp_client_action_upload_file,		NULL, NULL, NULL },
+	{ "upload_dir",     remmina_ftp_client_action_upload_dir,		NULL, NULL, NULL },
+	{ "delete",   remmina_ftp_client_action_delete,		NULL, NULL, NULL },
+};
+
 typedef struct _RemminaCellRendererPixbuf {
-	GtkCellRendererPixbuf renderer;
+	GtkCellRenderer renderer;
 } RemminaCellRendererPixbuf;
 
 typedef struct _RemminaCellRendererPixbufClass {
-	GtkCellRendererPixbufClass parent_class;
+	GtkCellRendererClass parent_class;
 
 	void (*activate)(RemminaCellRendererPixbuf * renderer);
 } RemminaCellRendererPixbufClass;
@@ -118,17 +126,17 @@ remmina_cell_renderer_pixbuf_new(void)
 G_DEFINE_TYPE( RemminaFTPClient, remmina_ftp_client, GTK_TYPE_GRID)
 
 #define BUSY_CURSOR \
-	if (GDK_IS_WINDOW(gtk_widget_get_window(GTK_WIDGET(client)))) \
+	if (client != NULL) \
 	{ \
-		gdk_window_set_cursor(gtk_widget_get_window(GTK_WIDGET(client)), gdk_cursor_new_for_display(gdk_display_get_default(), GDK_WATCH)); \
+		gtk_widget_set_cursor(GTK_WIDGET(client), gdk_cursor_new_from_name("wait", NULL)); \
 		gdk_display_flush(gdk_display_get_default()); \
 	}
 
 #define NORMAL_CURSOR \
-	if (GDK_IS_WINDOW(gtk_widget_get_window(GTK_WIDGET(client)))) \
+	if (client != NULL) \
 	{ \
-		gdk_window_set_cursor(gtk_widget_get_window(GTK_WIDGET(client)), NULL); \
-	}
+		gtk_widget_set_cursor(GTK_WIDGET(client), NULL); \
+	} 
 
 struct _RemminaFTPClientPriv {
 	GtkWidget *directory_combo;
@@ -150,6 +158,7 @@ struct _RemminaFTPClientPriv {
 	gboolean sensitive;
 	gboolean overwrite_all;
 	gboolean resume_all;
+	gboolean upload_dir;
 };
 
 static gint remmina_ftp_client_taskid = 1;
@@ -356,26 +365,23 @@ static void remmina_ftp_client_open_dir(RemminaFTPClient *client, const gchar *d
 	TRACE_CALL(__func__);
 	BUSY_CURSOR
 	g_signal_emit(G_OBJECT(client), remmina_ftp_client_signals[OPEN_DIR_SIGNAL], 0, dir);
-	NORMAL_CURSOR
-}
-
-static void remmina_ftp_client_dir_on_activate(GtkWidget *widget, RemminaFTPClient *client)
-{
-	TRACE_CALL(__func__);
-	remmina_ftp_client_open_dir(client, gtk_entry_get_text(GTK_ENTRY(widget)));
+	NORMAL_CURSOR 
 }
 
 static void remmina_ftp_client_dir_on_changed(GtkWidget *widget, RemminaFTPClient *client)
 {
 	TRACE_CALL(__func__);
-	GtkWidget *entry = gtk_bin_get_child(GTK_BIN(widget));
 
-	if (!gtk_widget_is_focus(entry)) {
-		gtk_widget_grab_focus(entry);
-		/* If the text was changed but the entry is not the focus, it should be changed by the drop-down list.
-		   Not sure this will always work in the future, but it works right now :) */
-		remmina_ftp_client_open_dir(client, gtk_entry_get_text(GTK_ENTRY(entry)));
+	gchar* dir_selection;
+	if (!gtk_widget_is_focus(widget)) {
+		gtk_widget_grab_focus(widget);
+		dir_selection = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(widget));
+		if (g_strcmp0(dir_selection, client->priv->current_directory)){
+			remmina_ftp_client_open_dir(client, dir_selection);
+		}
+		g_free(dir_selection);
 	}
+
 }
 
 static void remmina_ftp_client_set_file_action_sensitive(RemminaFTPClient *client, gboolean sensitive)
@@ -398,28 +404,7 @@ static void remmina_ftp_client_file_selection_on_changed(GtkTreeSelection *selec
 	g_list_free(list);
 }
 
-static gchar*
-remmina_ftp_client_get_download_dir(RemminaFTPClient *client)
-{
-	TRACE_CALL(__func__);
-	RemminaFTPClientPriv *priv = (RemminaFTPClientPriv*)client->priv;
-	GtkFileChooserNative *dialog;
-	gchar *localdir = NULL;
 
-	dialog = gtk_file_chooser_native_new(_("Choose download location"),
-		GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(client))), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
-		_("_OK"), _("_Cancel"));
-	if (priv->working_directory) {
-		gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dialog), priv->working_directory);
-	}
-	if (gtk_native_dialog_run(GTK_NATIVE_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
-		g_free(priv->working_directory);
-		priv->working_directory = gtk_file_chooser_get_current_folder(GTK_FILE_CHOOSER(dialog));
-		localdir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
-	}
-	gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(dialog));
-	return localdir;
-}
 
 static void remmina_ftp_client_download(RemminaFTPClient *client, GtkTreeIter *piter, const gchar *localdir)
 {
@@ -447,6 +432,69 @@ static void remmina_ftp_client_download(RemminaFTPClient *client, GtkTreeIter *p
 	g_signal_emit(G_OBJECT(client), remmina_ftp_client_signals[NEW_TASK_SIGNAL], 0);
 }
 
+void remmina_ftp_client_download_callback(GObject *gobject, GAsyncResult *result, gpointer user_data)
+{
+	TRACE_CALL(__func__);
+	GError* error = NULL;
+	RemminaFTPClient *client = (RemminaFTPClient*)user_data;
+	RemminaFTPClientPriv *priv = (RemminaFTPClientPriv*)client->priv;
+	GtkTreeSelection *selection;
+	gchar *localdir;
+	GList *list, *list_iter;
+	GtkTreeIter iter;
+	GFile* file = NULL;
+
+	file = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG (gobject), result, &error);
+	
+	if (error == NULL && file != NULL){
+		selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(priv->file_list_view));
+		if (!selection){
+			return;
+		}
+			
+		list = gtk_tree_selection_get_selected_rows(selection, NULL);
+		if (!list){
+			return;
+		}
+
+		localdir = g_file_get_path(file);
+		if (!localdir) {
+			g_list_free(list);
+			return;
+		}
+
+		list_iter = g_list_first(list);
+		while (list_iter) {
+			gtk_tree_model_get_iter(priv->file_list_sort, &iter, (GtkTreePath*)list_iter->data);
+			remmina_ftp_client_download(client, &iter, localdir);
+			list_iter = g_list_next(list_iter);
+		}
+		g_list_free(list);
+		g_free(localdir);
+
+	}
+}
+
+
+static void
+remmina_ftp_client_get_download_dir(RemminaFTPClient *client)
+{
+	TRACE_CALL(__func__);
+	RemminaFTPClientPriv *priv = (RemminaFTPClientPriv*)client->priv;
+	GtkFileDialog *dialog;
+
+	dialog = gtk_file_dialog_new();
+	gtk_file_dialog_set_title(dialog, _("Choose download location"));
+	if (priv->working_directory) {
+		gtk_file_dialog_set_initial_folder(dialog, g_file_new_for_path(priv->working_directory));
+	}
+	gtk_file_dialog_select_folder(dialog, GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(client))), NULL, remmina_ftp_client_download_callback, client);
+
+
+}
+
+
+
 static gboolean remmina_ftp_client_task_list_on_query_tooltip(GtkWidget *widget, gint x, gint y, gboolean keyboard_tip,
 							      GtkTooltip *tooltip, RemminaFTPClient *client)
 {
@@ -456,7 +504,7 @@ static gboolean remmina_ftp_client_task_list_on_query_tooltip(GtkWidget *widget,
 	GtkTreePath *path = NULL;
 	gchar *tmp;
 
-	if (!gtk_tree_view_get_tooltip_context(GTK_TREE_VIEW(priv->task_list_view), &x, &y, keyboard_tip, NULL, &path, &iter)) {
+	if (!gtk_tree_view_get_tooltip_context(GTK_TREE_VIEW(priv->task_list_view), x, y, keyboard_tip, NULL, &path, &iter)) {
 		return FALSE;
 	}
 
@@ -492,51 +540,83 @@ static void remmina_ftp_client_action_refresh(GObject *object, RemminaFTPClient 
 	remmina_ftp_client_open_dir(client, ".");
 }
 
-static void remmina_ftp_client_action_download(GObject *object, RemminaFTPClient *client)
+void remmina_ftp_client_action_download(GSimpleAction *action, GVariant *param, gpointer data)
 {
 	TRACE_CALL(__func__);
-	RemminaFTPClientPriv *priv = (RemminaFTPClientPriv*)client->priv;
-	GtkTreeSelection *selection;
-	gchar *localdir;
-	GList *list, *list_iter;
-	GtkTreeIter iter;
+	RemminaFTPClient *client = (RemminaFTPClient*)data;
+	remmina_ftp_client_get_download_dir(client);
 
-	selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(priv->file_list_view));
-	if (!selection)
-		return;
-	list = gtk_tree_selection_get_selected_rows(selection, NULL);
-	if (!list)
-		return;
-
-	localdir = remmina_ftp_client_get_download_dir(client);
-	if (!localdir) {
-		g_list_free(list);
-		return;
-	}
-
-	list_iter = g_list_first(list);
-	while (list_iter) {
-		gtk_tree_model_get_iter(priv->file_list_sort, &iter, (GtkTreePath*)list_iter->data);
-		remmina_ftp_client_download(client, &iter, localdir);
-		list_iter = g_list_next(list_iter);
-	}
-	g_list_free(list);
-	g_free(localdir);
 }
 
-static void remmina_ftp_client_action_delete(GObject *object, RemminaFTPClient *client)
+static void remmina_ftp_client_toolbar_download(GObject *object, RemminaFTPClient *client)
 {
 	TRACE_CALL(__func__);
+	remmina_ftp_client_get_download_dir(client);
+}
+
+void remmina_ftp_client_delete_callback(GObject *gobject, GAsyncResult *result, gpointer user_data)
+{
+	TRACE_CALL(__func__);
+
+	RemminaFTPClient *client = (RemminaFTPClient*)user_data;
 	RemminaFTPClientPriv *priv = (RemminaFTPClientPriv*)client->priv;
-	GtkWidget *dialog;
 	GtkTreeSelection *selection;
 	GList *list, *list_iter;
 	GtkTreeIter iter;
 	gint type;
 	gchar *name;
 	gchar *path;
-	gint response;
 	gboolean ret = TRUE;
+	GError* err = NULL;
+
+	int button = gtk_alert_dialog_choose_finish (GTK_ALERT_DIALOG(gobject), result, &err);
+	if (err != NULL){
+		return;
+	}
+
+	if (button == 1){
+		selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(priv->file_list_view));
+		if (!selection)
+			return;
+		list = gtk_tree_selection_get_selected_rows(selection, NULL);
+		if (!list)
+			return;
+
+		list_iter = g_list_first(list);
+		while (list_iter) {
+			gtk_tree_model_get_iter(priv->file_list_sort, &iter, (GtkTreePath*)list_iter->data);
+
+			gtk_tree_model_get(priv->file_list_sort, &iter, REMMINA_FTP_FILE_COLUMN_TYPE, &type,
+				REMMINA_FTP_FILE_COLUMN_NAME, &name, -1);
+
+			path = remmina_public_combine_path(priv->current_directory, name);
+			g_signal_emit(G_OBJECT(client), remmina_ftp_client_signals[DELETE_FILE_SIGNAL], 0, type, path, &ret);
+			g_free(name);
+			g_free(path);
+			if (!ret)
+				break;
+
+			list_iter = g_list_next(list_iter);
+		}
+		g_list_free(list);
+
+		if (ret) {
+			remmina_ftp_client_action_refresh(NULL, client);
+		} 
+	}
+	
+}
+
+void remmina_ftp_client_action_delete(GSimpleAction *action, GVariant *param, gpointer data)
+{
+	TRACE_CALL(__func__);
+	RemminaFTPClient *client = (RemminaFTPClient*)data;
+	RemminaFTPClientPriv *priv = (RemminaFTPClientPriv*)client->priv;
+	GtkAlertDialog *dialog;
+	GtkTreeSelection *selection;
+	GList *list;
+
+
 
 	selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(priv->file_list_view));
 	if (!selection)
@@ -544,167 +624,216 @@ static void remmina_ftp_client_action_delete(GObject *object, RemminaFTPClient *
 	list = gtk_tree_selection_get_selected_rows(selection, NULL);
 	if (!list)
 		return;
-
-	dialog = gtk_message_dialog_new(GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(client))), GTK_DIALOG_MODAL,
-		GTK_MESSAGE_QUESTION, GTK_BUTTONS_YES_NO, _("Are you sure to delete the selected files on server?"));
-	response = gtk_dialog_run(GTK_DIALOG(dialog));
-	gtk_widget_destroy(dialog);
-	if (response != GTK_RESPONSE_YES)
-		return;
-
-	BUSY_CURSOR
-
-		list_iter = g_list_first(list);
-	while (list_iter) {
-		gtk_tree_model_get_iter(priv->file_list_sort, &iter, (GtkTreePath*)list_iter->data);
-
-		gtk_tree_model_get(priv->file_list_sort, &iter, REMMINA_FTP_FILE_COLUMN_TYPE, &type,
-			REMMINA_FTP_FILE_COLUMN_NAME, &name, -1);
-
-		path = remmina_public_combine_path(priv->current_directory, name);
-		g_signal_emit(G_OBJECT(client), remmina_ftp_client_signals[DELETE_FILE_SIGNAL], 0, type, path, &ret);
-		g_free(name);
-		g_free(path);
-		if (!ret)
-			break;
-
-		list_iter = g_list_next(list_iter);
-	}
 	g_list_free(list);
 
-	NORMAL_CURSOR
+	dialog = gtk_alert_dialog_new(_("Are you sure to delete the selected files on server?"));
 
-	if (ret) {
-		remmina_ftp_client_action_refresh(object, client);
-	}
+	const char* buttons[] = {_("Cancel"), _("Proceed"), NULL};
+	gtk_alert_dialog_set_buttons(dialog, buttons);
+	gtk_alert_dialog_set_cancel_button (dialog, 0); 
+	gtk_alert_dialog_set_default_button (dialog, 1); 
+	gtk_alert_dialog_choose(dialog, GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(client))), NULL, remmina_ftp_client_delete_callback, client);
 }
 
-static void remmina_ftp_client_upload_folder_on_toggled(GtkToggleButton *togglebutton, GtkWidget *widget)
+static void remmina_ftp_client_toolbar_delete(GObject *object, RemminaFTPClient *client)
 {
 	TRACE_CALL(__func__);
-	gtk_file_chooser_set_action(
-		GTK_FILE_CHOOSER(widget),
-		gtk_toggle_button_get_active(togglebutton) ?
-		GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN);
+	remmina_ftp_client_action_delete(NULL, NULL, client);
 }
 
-static void remmina_ftp_client_action_upload(GObject *object, RemminaFTPClient *client)
+
+
+void remmina_ftp_client_upload_callback(GObject *gobject, GAsyncResult *result, gpointer user_data)
 {
 	TRACE_CALL(__func__);
+	RemminaFTPClient *client = (RemminaFTPClient*)user_data;
 	RemminaFTPClientPriv *priv = (RemminaFTPClientPriv*)client->priv;
 	GtkListStore *store = GTK_LIST_STORE(priv->task_list_model);
 	GtkTreeIter iter;
-	GtkWidget *dialog;
-	GtkWidget *upload_folder_check;
 	gint type;
-	GSList *files = NULL;
-	GSList *element;
+	GError* error = NULL;
+	GListModel *files = NULL;
+	GFile* file = NULL;
+	gpointer element;
 	gchar *path;
 	gchar *dir, *name;
 	struct stat st;
 
-	dialog = gtk_file_chooser_dialog_new(_("Choose a file to upload"),
-		GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(client))), GTK_FILE_CHOOSER_ACTION_OPEN, _("_Cancel"),
-		GTK_RESPONSE_CANCEL, _("Upload"), GTK_RESPONSE_ACCEPT, NULL);
-	gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(dialog), TRUE);
-	if (priv->working_directory) {
-		gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dialog), priv->working_directory);
-	}
-	upload_folder_check = gtk_check_button_new_with_label(_("Upload folder"));
-	gtk_widget_show(upload_folder_check);
-	g_signal_connect(G_OBJECT(upload_folder_check), "toggled", G_CALLBACK(remmina_ftp_client_upload_folder_on_toggled),
-		dialog);
-	gtk_file_chooser_set_extra_widget(GTK_FILE_CHOOSER(dialog), upload_folder_check);
-	if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
-		g_free(priv->working_directory);
-		priv->working_directory = gtk_file_chooser_get_current_folder(GTK_FILE_CHOOSER(dialog));
-		files = gtk_file_chooser_get_filenames(GTK_FILE_CHOOSER(dialog));
-	}
-	type = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(upload_folder_check)) ?
-	       REMMINA_FTP_FILE_TYPE_DIR : REMMINA_FTP_FILE_TYPE_FILE;
-	gtk_widget_destroy(dialog);
-	if (!files)
-		return;
+	if (priv->upload_dir){
+		file = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG (gobject), result, &error);
+		if (error == NULL && file != NULL){
+			path = g_file_get_path(file);
 
-	for (element = files; element; element = element->next) {
-		path = (gchar*)element->data;
+			if (g_stat(path, &st) < 0){	
+				g_object_unref(file);
+				return;
+			}
 
-		if (g_stat(path, &st) < 0)
-			continue;
+			name = g_strrstr(path, "/");
+			if (name) {
+				*name++ = '\0';
+				dir = path;
+			}else  {
+				name = path;
+				dir = NULL;
+			}
 
-		name = g_strrstr(path, "/");
-		if (name) {
-			*name++ = '\0';
-			dir = path;
-		}else  {
-			name = path;
-			dir = NULL;
+
+			type = REMMINA_FTP_FILE_TYPE_DIR;
+
+			gtk_list_store_append(store, &iter);
+			gtk_list_store_set(store, &iter, REMMINA_FTP_TASK_COLUMN_TYPE, type, REMMINA_FTP_TASK_COLUMN_NAME, name,
+				REMMINA_FTP_TASK_COLUMN_SIZE, (gfloat)st.st_size, REMMINA_FTP_TASK_COLUMN_TASKID,
+				remmina_ftp_client_taskid++, REMMINA_FTP_TASK_COLUMN_TASKTYPE, REMMINA_FTP_TASK_TYPE_UPLOAD,
+				REMMINA_FTP_TASK_COLUMN_REMOTEDIR, priv->current_directory, REMMINA_FTP_TASK_COLUMN_LOCALDIR,
+				dir, REMMINA_FTP_TASK_COLUMN_STATUS, REMMINA_FTP_TASK_STATUS_WAIT,
+				REMMINA_FTP_TASK_COLUMN_DONESIZE, 0.0, REMMINA_FTP_TASK_COLUMN_TOOLTIP, NULL, -1);
+
+			g_free(path);
+
+			g_object_unref(file);
 		}
+		g_signal_emit(G_OBJECT(client), remmina_ftp_client_signals[NEW_TASK_SIGNAL], 0);
+	} else {
+		files = gtk_file_dialog_open_multiple_finish(GTK_FILE_DIALOG (gobject), result, &error);
+		if (error == NULL && files != NULL){
+			gint loop = 0;
+			element = g_list_model_get_item(files, loop);
+			while (element != NULL) {
+				loop = loop +1;
+				path = g_file_get_path(element);
 
-		gtk_list_store_append(store, &iter);
-		gtk_list_store_set(store, &iter, REMMINA_FTP_TASK_COLUMN_TYPE, type, REMMINA_FTP_TASK_COLUMN_NAME, name,
-			REMMINA_FTP_TASK_COLUMN_SIZE, (gfloat)st.st_size, REMMINA_FTP_TASK_COLUMN_TASKID,
-			remmina_ftp_client_taskid++, REMMINA_FTP_TASK_COLUMN_TASKTYPE, REMMINA_FTP_TASK_TYPE_UPLOAD,
-			REMMINA_FTP_TASK_COLUMN_REMOTEDIR, priv->current_directory, REMMINA_FTP_TASK_COLUMN_LOCALDIR,
-			dir, REMMINA_FTP_TASK_COLUMN_STATUS, REMMINA_FTP_TASK_STATUS_WAIT,
-			REMMINA_FTP_TASK_COLUMN_DONESIZE, 0.0, REMMINA_FTP_TASK_COLUMN_TOOLTIP, NULL, -1);
+				if (g_stat(path, &st) < 0)
+					continue;
 
-		g_free(path);
+				name = g_strrstr(path, "/");
+				if (name) {
+					*name++ = '\0';
+					dir = path;
+				}else  {
+					name = path;
+					dir = NULL;
+				}
+
+
+				type = REMMINA_FTP_FILE_TYPE_FILE;
+
+				gtk_list_store_append(store, &iter);
+				gtk_list_store_set(store, &iter, REMMINA_FTP_TASK_COLUMN_TYPE, type, REMMINA_FTP_TASK_COLUMN_NAME, name,
+					REMMINA_FTP_TASK_COLUMN_SIZE, (gfloat)st.st_size, REMMINA_FTP_TASK_COLUMN_TASKID,
+					remmina_ftp_client_taskid++, REMMINA_FTP_TASK_COLUMN_TASKTYPE, REMMINA_FTP_TASK_TYPE_UPLOAD,
+					REMMINA_FTP_TASK_COLUMN_REMOTEDIR, priv->current_directory, REMMINA_FTP_TASK_COLUMN_LOCALDIR,
+					dir, REMMINA_FTP_TASK_COLUMN_STATUS, REMMINA_FTP_TASK_STATUS_WAIT,
+					REMMINA_FTP_TASK_COLUMN_DONESIZE, 0.0, REMMINA_FTP_TASK_COLUMN_TOOLTIP, NULL, -1);
+
+				g_free(path);
+
+				element = g_list_model_get_item(files, loop);
+			}
+			g_object_unref(files);
+		}
+		g_signal_emit(G_OBJECT(client), remmina_ftp_client_signals[NEW_TASK_SIGNAL], 0);
+	}
+	
+}
+
+static void remmina_ftp_client_action_upload(GSimpleAction *action, GVariant *param, gpointer data, gboolean is_dir)
+{
+	TRACE_CALL(__func__);
+	RemminaFTPClient *client = (RemminaFTPClient*)data;
+	RemminaFTPClientPriv *priv = (RemminaFTPClientPriv*)client->priv;
+	GtkFileDialog *dialog;
+	GFile* working_dir = NULL;
+
+	priv->upload_dir = is_dir;
+	dialog = gtk_file_dialog_new();
+	if (priv->working_directory) {
+		working_dir = g_file_new_for_path(priv->working_directory);
+		gtk_file_dialog_set_initial_folder(dialog, working_dir);
+		g_free(working_dir);
 	}
 
-	g_slist_free(files);
+	if (is_dir){
+		gtk_file_dialog_set_title(dialog, _("Choose a directory to upload"));
+		gtk_file_dialog_select_folder(dialog, NULL, NULL, remmina_ftp_client_upload_callback, client);
+	}
+	else {
+		gtk_file_dialog_set_title(dialog, _("Choose a file to upload"));
+		gtk_file_dialog_open_multiple(dialog, NULL, NULL, remmina_ftp_client_upload_callback, client);
+	}
 
-	g_signal_emit(G_OBJECT(client), remmina_ftp_client_signals[NEW_TASK_SIGNAL], 0);
 }
 
-static void remmina_ftp_client_popup_menu(RemminaFTPClient *client, GdkEventButton *event)
+
+void remmina_ftp_client_action_upload_file(GSimpleAction *action, GVariant *param, gpointer data)
 {
-	TRACE_CALL(__func__);
-	GtkWidget *menu;
-	GtkWidget *menuitem;
-	GtkWidget *image;
-
-	menu = gtk_menu_new();
-
-	menuitem = gtk_menu_item_new_with_label(_("Download"));
-	gtk_widget_show(menuitem);
-	image = gtk_image_new_from_icon_name("org.remmina.Remmina-document-save-symbolic", GTK_ICON_SIZE_MENU);
-	gtk_widget_show(image);
-	gtk_menu_shell_append(GTK_MENU_SHELL(menu), menuitem);
-	g_signal_connect(G_OBJECT(menuitem), "activate", G_CALLBACK(remmina_ftp_client_action_download), client);
-
-	menuitem = gtk_menu_item_new_with_label(_("Upload"));
-	gtk_widget_show(menuitem);
-	image = gtk_image_new_from_icon_name("org.remmina.Remmina-document-send-symbolic", GTK_ICON_SIZE_MENU);
-	gtk_widget_show(image);
-	gtk_menu_shell_append(GTK_MENU_SHELL(menu), menuitem);
-	g_signal_connect(G_OBJECT(menuitem), "activate", G_CALLBACK(remmina_ftp_client_action_upload), client);
-
-	menuitem = gtk_menu_item_new_with_mnemonic(_("_Delete"));
-	gtk_widget_show(menuitem);
-	gtk_menu_shell_append(GTK_MENU_SHELL(menu), menuitem);
-	g_signal_connect(G_OBJECT(menuitem), "activate", G_CALLBACK(remmina_ftp_client_action_delete), client);
-
-#if GTK_CHECK_VERSION(3, 22, 0)
-	gtk_menu_popup_at_pointer(GTK_MENU(menu), (GdkEvent*)event);
-#else
-	gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, event->button, event->time);
-#endif
+	remmina_ftp_client_action_upload(action, param, data, FALSE);
 }
 
-static gboolean remmina_ftp_client_file_list_on_button_press(GtkWidget *widget, GdkEventButton *event, RemminaFTPClient *client)
+void remmina_ftp_client_action_upload_dir(GSimpleAction *action, GVariant *param, gpointer data)
+{
+	remmina_ftp_client_action_upload(action, param, data, TRUE);
+}
+
+static void remmina_ftp_client_toolbar_upload_dir(GObject *object, RemminaFTPClient *client)
 {
 	TRACE_CALL(__func__);
+	remmina_ftp_client_action_upload(NULL, NULL, client, TRUE);
+}
+
+static void remmina_ftp_client_toolbar_upload_file(GObject *object, RemminaFTPClient *client)
+{
+	TRACE_CALL(__func__);
+	remmina_ftp_client_action_upload(NULL, NULL, client, FALSE);
+}
+
+
+static GMenu* remmina_ftp_client_popup_menu(RemminaFTPClient *client)
+{
+	TRACE_CALL(__func__);
+	GMenuItem *menuitem;
+
+	GMenu* menu = g_menu_new();
+	menuitem = g_menu_item_new(_("Download"), "right.download");
+	g_menu_append_item(menu, menuitem);
+
+	menuitem = g_menu_item_new(_("Upload file"), "right.upload_file");
+	g_menu_append_item(menu, menuitem);
+
+	menuitem = g_menu_item_new(_("Upload directory"), "right.upload_dir");
+	g_menu_append_item(menu, menuitem);
+
+	menuitem = g_menu_item_new(_("Delete"), "right.delete");
+	g_menu_append_item(menu, menuitem);
+
+
+	return menu;
+
+
+}
+
+
+
+void remmina_ftp_client_file_list_on_button_press(GtkGestureClick* self, gint n_press, gdouble x, gdouble y, gpointer user_data)
+{
+	TRACE_CALL(__func__);
+	RemminaFTPClient *client = (RemminaFTPClient*)user_data;
 	RemminaFTPClientPriv *priv = (RemminaFTPClientPriv*)client->priv;
+	GtkPopover* popover = NULL;
 	GList *list;
 	GtkTreeIter iter;
 	gint type;
 	gchar *name;
-	gchar *localdir;
 
-	if (event->button == 3) {
-		remmina_ftp_client_popup_menu(client, event);
-	}else if (event->button == 1 && event->type == GDK_2BUTTON_PRESS) {
+	if (gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(self)) == MOUSE_BUTTON_RIGHT) {
+		//get coordinates of click
+		GdkRectangle coords = {.x = x, .y = y, .width = 0, .height = 0};		
+		popover = GTK_POPOVER(gtk_popover_menu_new_from_model(G_MENU_MODEL(remmina_ftp_client_popup_menu(user_data))));
+		gtk_widget_set_parent(GTK_WIDGET(popover), client->priv->file_list_view);
+		gtk_popover_set_pointing_to(popover, &coords);
+		gtk_popover_popup(popover);
+	}
+	else if (n_press > 1){
 		list = gtk_tree_selection_get_selected_rows(
 			gtk_tree_view_get_selection(GTK_TREE_VIEW(priv->file_list_view)), NULL);
 		if (list) {
@@ -720,19 +849,13 @@ static gboolean remmina_ftp_client_file_list_on_button_press(GtkWidget *widget, 
 				break;
 			case REMMINA_FTP_FILE_TYPE_FILE:
 			default:
-				localdir = remmina_ftp_client_get_download_dir(client);
-				if (localdir) {
-					remmina_ftp_client_download(client, &iter, localdir);
-					g_free(localdir);
-				}
+				remmina_ftp_client_get_download_dir(client);
 				break;
 			}
 			g_list_free(list);
 			g_free(name);
 		}
 	}
-
-	return FALSE;
 }
 
 static void remmina_ftp_client_task_list_cell_on_activate(GtkCellRenderer *renderer, gchar *path, RemminaFTPClient *client)
@@ -764,44 +887,47 @@ static GtkWidget* remmina_ftp_client_create_toolbar(RemminaFTPClient *client)
 	GtkWidget *button;
 	gint i = 0;
 
-	box = gtk_button_box_new(GTK_ORIENTATION_HORIZONTAL);
-	gtk_button_box_set_layout(GTK_BUTTON_BOX(box), GTK_BUTTONBOX_START);
+	box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 	gtk_grid_attach(GTK_GRID(client), box, 0, 0, 1, 1);
 
 	button = gtk_button_new_with_label(_("Home"));
 	gtk_widget_set_tooltip_text(button, _("Go to home folder"));
-	gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
+	gtk_box_append(GTK_BOX(box), button);
 	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_action_home), client);
 
 	button = gtk_button_new_with_label(_("Up"));
 	gtk_widget_set_tooltip_text(button, _("Go to parent folder"));
-	gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
+	gtk_box_append(GTK_BOX(box), button);
 	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_action_parent), client);
 
 	button = gtk_button_new_with_label(_("Refresh"));
 	gtk_widget_set_tooltip_text(button, _("Refresh current folder"));
-	gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
+	gtk_box_append(GTK_BOX(box), button);
 	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_action_refresh), client);
 
 	button = gtk_button_new_with_label(_("Download"));
 	gtk_widget_set_tooltip_text(button, _("Download from server"));
-	gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
-	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_action_download), client);
+	gtk_box_append(GTK_BOX(box), button);
+	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_toolbar_download), client);
 
 	client->priv->file_action_widgets[i++] = button;
 
-	button = gtk_button_new_with_label(_("Upload"));
+	button = gtk_button_new_with_label(_("Upload File"));
 	gtk_widget_set_tooltip_text(button, _("Upload to server"));
-	gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
-	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_action_upload), client);
+	gtk_box_append(GTK_BOX(box), button);
+	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_toolbar_upload_file), client);
+
+	button = gtk_button_new_with_label(_("Upload Directory"));
+	gtk_widget_set_tooltip_text(button, _("Upload to server"));
+	gtk_box_append(GTK_BOX(box), button);
+	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_toolbar_upload_dir), client);
 
 	button = gtk_button_new_with_label(_("Delete"));
 	gtk_widget_set_tooltip_text(button, _("Delete files on server"));
-	gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
-	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_action_delete), client);
+	gtk_box_append(GTK_BOX(box), button);
+	g_signal_connect(G_OBJECT(button), "clicked", G_CALLBACK(remmina_ftp_client_toolbar_delete), client);
 
 	client->priv->file_action_widgets[i++] = button;
-	gtk_widget_show_all(box);
 
 	return box;
 }
@@ -870,6 +996,7 @@ static void remmina_ftp_client_init(RemminaFTPClient *client)
 	GtkCellRenderer *renderer;
 	GtkTreeViewColumn *column;
 	GtkWidget *vbox;
+	GSimpleActionGroup *actions;
 
 	priv = g_new0(RemminaFTPClientPriv, 1);
 	client->priv = priv;
@@ -883,41 +1010,33 @@ static void remmina_ftp_client_init(RemminaFTPClient *client)
 	gtk_widget_set_vexpand(GTK_WIDGET(client), TRUE);
 	gtk_widget_set_hexpand(GTK_WIDGET(client), TRUE);
 
-	/* Toolbar */
-	toolbar = remmina_ftp_client_create_toolbar(client);
-	gtk_widget_set_hexpand(toolbar, TRUE);
 
 	/* The Paned to separate File List and Task List */
 	vpaned = gtk_paned_new(GTK_ORIENTATION_VERTICAL);
 	gtk_widget_set_vexpand(GTK_WIDGET(vpaned), TRUE);
 	gtk_widget_set_hexpand(GTK_WIDGET(vpaned), TRUE);
-	gtk_widget_show(vpaned);
-	gtk_grid_attach_next_to(GTK_GRID(client), vpaned, toolbar, GTK_POS_BOTTOM, 1, 1);
 
 	priv->vpaned = vpaned;
 
 	/* Remote */
 	vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-	gtk_widget_show(vbox);
-	gtk_paned_pack1(GTK_PANED(vpaned), vbox, TRUE, FALSE);
+	gtk_paned_set_start_child(GTK_PANED(vpaned), vbox);
 
 	/* Remote Directory */
 	widget = gtk_combo_box_text_new_with_entry();
-	gtk_widget_show(widget);
 	gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(widget), "/");
-	gtk_box_pack_start(GTK_BOX(vbox), widget, FALSE, TRUE, 0);
+	gtk_box_append(GTK_BOX(vbox), widget);
 
 	priv->directory_combo = widget;
 
 	/* Remote File List */
-	scrolledwindow = gtk_scrolled_window_new(NULL, NULL);
-	gtk_widget_show(scrolledwindow);
+	scrolledwindow = gtk_scrolled_window_new();
+	gtk_widget_set_vexpand(GTK_WIDGET(scrolledwindow), TRUE);
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolledwindow), GTK_POLICY_AUTOMATIC, GTK_POLICY_ALWAYS);
-	gtk_box_pack_start(GTK_BOX(vbox), scrolledwindow, TRUE, TRUE, 0);
+	gtk_box_append(GTK_BOX(vbox), scrolledwindow);
 
 	widget = gtk_tree_view_new();
-	gtk_widget_show(widget);
-	gtk_container_add(GTK_CONTAINER(scrolledwindow), widget);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolledwindow), widget);
 
 	gtk_tree_selection_set_mode(gtk_tree_view_get_selection(GTK_TREE_VIEW(widget)), GTK_SELECTION_MULTIPLE);
 
@@ -988,14 +1107,12 @@ static void remmina_ftp_client_init(RemminaFTPClient *client)
 	gtk_tree_view_set_model(GTK_TREE_VIEW(priv->file_list_view), priv->file_list_sort);
 
 	/* Task List */
-	scrolledwindow = gtk_scrolled_window_new(NULL, NULL);
-	gtk_widget_show(scrolledwindow);
+	scrolledwindow = gtk_scrolled_window_new();
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolledwindow), GTK_POLICY_AUTOMATIC, GTK_POLICY_ALWAYS);
-	gtk_paned_pack2(GTK_PANED(vpaned), scrolledwindow, FALSE, TRUE);
+	gtk_paned_set_end_child(GTK_PANED(vpaned), scrolledwindow);
 
 	widget = gtk_tree_view_new();
-	gtk_widget_show(widget);
-	gtk_container_add(GTK_CONTAINER(scrolledwindow), widget);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolledwindow), widget);
 	g_object_set(widget, "has-tooltip", TRUE, NULL);
 
 	priv->task_list_view = widget;
@@ -1060,15 +1177,27 @@ static void remmina_ftp_client_init(RemminaFTPClient *client)
 
 	/* Setup the internal signals */
 	g_signal_connect(G_OBJECT(client), "destroy", G_CALLBACK(remmina_ftp_client_destroy), NULL);
-	g_signal_connect(G_OBJECT(gtk_bin_get_child(GTK_BIN(priv->directory_combo))), "activate",
-		G_CALLBACK(remmina_ftp_client_dir_on_activate), client);
 	g_signal_connect(G_OBJECT(priv->directory_combo), "changed", G_CALLBACK(remmina_ftp_client_dir_on_changed), client);
-	g_signal_connect(G_OBJECT(priv->file_list_view), "button-press-event",
-		G_CALLBACK(remmina_ftp_client_file_list_on_button_press), client);
 	g_signal_connect(G_OBJECT(gtk_tree_view_get_selection(GTK_TREE_VIEW(priv->file_list_view))), "changed",
 		G_CALLBACK(remmina_ftp_client_file_selection_on_changed), client);
 	g_signal_connect(G_OBJECT(priv->task_list_view), "query-tooltip",
 		G_CALLBACK(remmina_ftp_client_task_list_on_query_tooltip), client);
+
+
+	actions = g_simple_action_group_new();
+	g_action_map_add_action_entries(G_ACTION_MAP(actions), right_click_actions, G_N_ELEMENTS(right_click_actions), client);
+	gtk_widget_insert_action_group(GTK_WIDGET(priv->file_list_view), "right", G_ACTION_GROUP(actions));
+
+	//listen for right click
+	GtkGesture *gesture = gtk_gesture_click_new();
+  	gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(gesture), 0);
+	g_signal_connect (gesture, "pressed", G_CALLBACK (remmina_ftp_client_file_list_on_button_press), client);
+	gtk_widget_add_controller(GTK_WIDGET(priv->file_list_view), GTK_EVENT_CONTROLLER (gesture));
+
+	/* Toolbar */
+	toolbar = remmina_ftp_client_create_toolbar(client);
+	gtk_widget_set_hexpand(toolbar, TRUE);
+	gtk_grid_attach_next_to(GTK_GRID(client), vpaned, toolbar, GTK_POS_BOTTOM, 1, 1);
 }
 
 GtkWidget*
@@ -1166,11 +1295,12 @@ void remmina_ftp_client_set_dir(RemminaFTPClient *client, const gchar *dir)
 		g_free(t);
 	}
 
+	g_free(priv->current_directory);
+	priv->current_directory = g_strdup(dir);
+
 	gtk_combo_box_text_prepend_text(GTK_COMBO_BOX_TEXT(priv->directory_combo), dir);
 	gtk_combo_box_set_active(GTK_COMBO_BOX(priv->directory_combo), 0);
 
-	g_free(priv->current_directory);
-	priv->current_directory = g_strdup(dir);
 }
 
 gchar*

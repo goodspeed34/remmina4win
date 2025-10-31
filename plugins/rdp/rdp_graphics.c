@@ -129,20 +129,6 @@ static BOOL rf_Pointer_SetDefault(rdpContext* context)
 	return remmina_rdp_event_queue_ui_sync_retint(rfi->protocol_widget, ui) ? TRUE : FALSE;
 }
 
-static BOOL rf_Pointer_SetPosition(rdpContext* context, UINT32 x, UINT32 y)
-{
-	TRACE_CALL(__func__);
-	RemminaPluginRdpUiObject* ui;
-	rfContext* rfi = (rfContext*)context;
-	ui = g_new0(RemminaPluginRdpUiObject, 1);
-	ui->type = REMMINA_RDP_UI_CURSOR;
-	ui->cursor.type = REMMINA_RDP_POINTER_SETPOS;
-	ui->pos.x = x;
-	ui->pos.y = y;
-
-	return remmina_rdp_event_queue_ui_sync_retint(rfi->protocol_widget, ui) ? TRUE : FALSE;
-}
-
 /* Graphics Module */
 
 void rf_register_graphics(rdpGraphics* graphics)
@@ -157,7 +143,6 @@ void rf_register_graphics(rdpGraphics* graphics)
 	pointer.Set = rf_Pointer_Set;
 	pointer.SetNull = rf_Pointer_SetNull;
 	pointer.SetDefault = rf_Pointer_SetDefault;
-	pointer.SetPosition = rf_Pointer_SetPosition;
 
 	graphics_register_pointer(graphics, &pointer);
 }

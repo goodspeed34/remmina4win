@@ -51,10 +51,10 @@
 #include <sys/un.h>
 #endif
 #ifdef GDK_WINDOWING_X11
-#include <gdk/gdkx.h>
-#include <X11/Xlib.h>
-#include <X11/Xutil.h>
-#include <X11/Xatom.h>
+// #include <gdk/gdkx.h>
+// #include <X11/Xlib.h>
+// #include <X11/Xutil.h>
+// #include <X11/Xatom.h>
 #elif defined(GDK_WINDOWING_WAYLAND)
 #include <gdk/gdkwayland.h>
 #endif
@@ -105,7 +105,8 @@ remmina_public_create_combo_entry(const gchar *text, const gchar *def, gboolean 
 	}
 
 	if (!found && def && def[0] != '\0') {
-		gtk_entry_set_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(combo))), def);
+		gtk_combo_box_text_prepend_text(GTK_COMBO_BOX_TEXT(combo), def);
+		gtk_combo_box_set_active(GTK_COMBO_BOX(combo), 0);
 	}
 
 	return combo;
@@ -253,7 +254,6 @@ void remmina_public_create_group(GtkGrid *grid, const gchar *group, gint row, gi
 	gchar *str;
 
 	widget = gtk_label_new(NULL);
-	gtk_widget_show(widget);
 	gtk_widget_set_halign(GTK_WIDGET(widget), GTK_ALIGN_START);
 	gtk_widget_set_valign(GTK_WIDGET(widget), GTK_ALIGN_CENTER);
 	str = g_markup_printf_escaped("<b>%s</b>", group);
@@ -262,7 +262,6 @@ void remmina_public_create_group(GtkGrid *grid, const gchar *group, gint row, gi
 	gtk_grid_attach(GTK_GRID(grid), widget, 0, row, 1, 2);
 
 	widget = gtk_label_new(NULL);
-	gtk_widget_show(widget);
 	gtk_grid_attach(GTK_GRID(grid), widget, 0, row + 1, 1, 1);
 }
 
@@ -286,42 +285,6 @@ remmina_public_combo_get_active_text(GtkComboBox *combo)
 
 	return s;
 }
-
-#if !GTK_CHECK_VERSION(3, 22, 0)
-void remmina_public_popup_position(GtkMenu *menu, gint *x, gint *y, gboolean *push_in, gpointer user_data)
-{
-	TRACE_CALL(__func__);
-	GtkWidget *widget;
-	gint tx, ty;
-	GtkAllocation allocation;
-
-	widget = GTK_WIDGET(user_data);
-	if (gtk_widget_get_window(widget) == NULL) {
-		*x = 0;
-		*y = 0;
-		*push_in = TRUE;
-		return;
-	}
-	gdk_window_get_origin(gtk_widget_get_window(widget), &tx, &ty);
-	gtk_widget_get_allocation(widget, &allocation);
-	/* I’m unsure why the author made the check about a GdkWindow inside the
-	 * widget argument. This function generally is called passing by a ToolButton
-	 * which hasn’t any GdkWindow, therefore the positioning is wrong
-	 * I think the gtk_widget_get_has_window() check should be removed
-	 *
-	 * While leaving the previous check intact I’m checking also if the provided
-	 * widget is a GtkToggleToolButton and position the menu accordingly. */
-	if (gtk_widget_get_has_window(widget) ||
-	    g_strcmp0(gtk_widget_get_name(widget), "GtkToggleToolButton") == 0) {
-		tx += allocation.x;
-		ty += allocation.y;
-	}
-
-	*x = tx;
-	*y = ty + allocation.height - 1;
-	*push_in = TRUE;
-}
-#endif
 
 gchar*
 remmina_public_combine_path(const gchar *path1, const gchar *path2)
@@ -523,14 +486,14 @@ gint remmina_public_open_xdisplay(const gchar *disp)
 }
 
 /* Find hardware keycode for the requested keyval */
-guint16 remmina_public_get_keycode_for_keyval(GdkKeymap *keymap, guint keyval)
+guint16 remmina_public_get_keycode_for_keyval(GdkDisplay *display, guint keyval)
 {
 	TRACE_CALL(__func__);
 	GdkKeymapKey *keys = NULL;
 	gint length = 0;
 	guint16 keycode = 0;
 
-	if (gdk_keymap_get_entries_for_keyval(keymap, keyval, &keys, &length)) {
+	if (gdk_display_map_keyval(display, keyval, &keys, &length)) {
 		keycode = keys[0].keycode;
 		g_free(keys);
 	}
@@ -538,15 +501,17 @@ guint16 remmina_public_get_keycode_for_keyval(GdkKeymap *keymap, guint keyval)
 }
 
 /* Check if the requested keycode is a key modifier */
-gboolean remmina_public_get_modifier_for_keycode(GdkKeymap *keymap, guint16 keycode)
+gboolean remmina_public_get_modifier_for_keycode(GdkDisplay *display, guint16 keycode)
 {
 	TRACE_CALL(__func__);
 	if (keycode > 0) return FALSE;
-#ifdef GDK_WINDOWING_X11
-	return gdk_x11_keymap_key_is_modifier(keymap, keycode);
-#else
-	return FALSE;
-#endif
+	//TODO Find gtk4 way of handeling this case
+// #ifdef GDK_WINDOWING_X11
+// 	return gdk_x11_keymap_key_is_modifier(keymap, keycode);
+// #else
+// 	return FALSE;
+// #endif
+	return FALSE; //TODO GTK4
 }
 
 /* Load a GtkBuilder object from a filename */
@@ -577,17 +542,6 @@ GtkBuilder* remmina_public_gtk_builder_new_from_resource(gchar *resource)
 		g_error_free(err);
 	}
 	return builder;
-}
-
-/* Change parent container for a widget
- * If possible use this function instead of the deprecated gtk_widget_reparent */
-void remmina_public_gtk_widget_reparent(GtkWidget *widget, GtkContainer *container)
-{
-	TRACE_CALL(__func__);
-	g_object_ref(widget);
-	gtk_container_remove(GTK_CONTAINER(gtk_widget_get_parent(widget)), widget);
-	gtk_container_add(container, widget);
-	g_object_unref(widget);
 }
 
 /* Validate the inserted value for a new resolution */
@@ -703,29 +657,3 @@ int remmina_public_split_resolution_string(const char *resolution_string, int *w
 	return 1;
 }
 
-/* Return TRUE if current gtk version library in use is greater or equal than
- * the required major.minor.micro */
-gboolean remmina_gtk_check_version(guint major, guint minor, guint micro)
-{
-	guint rtmajor, rtminor, rtmicro;
-	rtmajor = gtk_get_major_version();
-	if (rtmajor > major) {
-		return TRUE;
-	}else if (rtmajor == major) {
-		rtminor = gtk_get_minor_version();
-		if (rtminor > minor) {
-			return TRUE;
-		}else if (rtminor == minor) {
-			rtmicro = gtk_get_micro_version();
-			if (rtmicro >= micro) {
-				return TRUE;
-			}else {
-				return FALSE;
-			}
-		}else {
-			return FALSE;
-		}
-	}else {
-		return FALSE;
-	}
-}

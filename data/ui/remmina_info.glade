@@ -33,36 +33,34 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
     <property name="default-width">640</property>
     <property name="default-height">480</property>
     <property name="destroy-with-parent">True</property>
-    <property name="type-hint">dialog</property>
-    <property name="urgency-hint">True</property>
-    <child internal-child="vbox">
+    <child >
       <object class="GtkBox">
         <property name="can-focus">False</property>
         <property name="orientation">vertical</property>
         <property name="spacing">2</property>
         <child internal-child="action_area">
-          <object class="GtkButtonBox">
+          <!-- <object class="GtkBox">
             <property name="can-focus">False</property>
             <property name="layout-style">end</property>
-            <child>
+            <child> -->
               <object class="GtkButton" id="remmina_info_button_close">
                 <property name="label" translatable="yes">Close</property>
                 <property name="visible">True</property>
                 <property name="can-focus">True</property>
                 <property name="receives-default">True</property>
               </object>
-              <packing>
+              <!-- <packing>
                 <property name="expand">True</property>
                 <property name="fill">True</property>
                 <property name="position">0</property>
-              </packing>
-            </child>
-          </object>
-          <packing>
+              </packing> -->
+            <!-- </child> -->
+          <!-- </object> -->
+          <!-- <packing>
             <property name="expand">False</property>
             <property name="fill">False</property>
             <property name="position">0</property>
-          </packing>
+          </packing> -->
         </child>
         <child>
           <object class="GtkBox">
@@ -73,7 +71,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
               <object class="GtkScrolledWindow" id="remmina_info_scrolled_window">
                 <property name="visible">True</property>
                 <property name="can-focus">True</property>
-                <property name="shadow-type">in</property>
                 <property name="min-content-height">380</property>
                 <child>
                   <object class="GtkViewport">
@@ -83,10 +80,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
                       <object class="GtkLabel" id="remmina_info_label">
                         <property name="visible">True</property>
                         <property name="can-focus">False</property>
-                        <property name="margin-left">18</property>
+                        <!-- <property name="margin-left">18</property>
                         <property name="margin-right">18</property>
                         <property name="margin-top">18</property>
-                        <property name="margin-bottom">18</property>
+                        <property name="margin-bottom">18</property> -->
                         <property name="label" translatable="yes">&lt;big&gt;&lt;b&gt;The news failed to load&lt;/b&gt;&lt;/big&gt;
 
 &lt;span&gt;
@@ -101,18 +98,18 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
                   </object>
                 </child>
               </object>
-              <packing>
+              <!-- <packing>
                 <property name="expand">False</property>
                 <property name="fill">True</property>
                 <property name="position">0</property>
-              </packing>
+              </packing> -->
             </child>
           </object>
-          <packing>
+          <!-- <packing>
             <property name="expand">False</property>
             <property name="fill">True</property>
             <property name="position">1</property>
-          </packing>
+          </packing> -->
         </child>
       </object>
     </child>

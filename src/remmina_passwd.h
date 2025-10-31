@@ -53,6 +53,6 @@ typedef struct _RemminaPasswdDialog {
 
 G_BEGIN_DECLS
 
-gboolean remmina_passwd(GtkWindow *parent, gchar **password_setting);
+void remmina_passwd(GtkWindow *parent, gchar **password_setting);
 
 G_END_DECLS

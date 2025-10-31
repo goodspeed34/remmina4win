@@ -130,18 +130,52 @@ static void remmina_plugin_exec_init(RemminaProtocolWidget *gp)
 	gtk_text_view_set_editable(GTK_TEXT_VIEW(gpdata->log_view), FALSE);
 	gtk_text_view_set_left_margin (GTK_TEXT_VIEW (gpdata->log_view), 20);
 	gtk_text_view_set_right_margin (GTK_TEXT_VIEW (gpdata->log_view), 20);
+	gtk_widget_set_hexpand(gpdata->log_view, TRUE);
+	gtk_widget_set_vexpand(gpdata->log_view, TRUE);
 	gpdata->log_buffer = gtk_text_view_get_buffer (GTK_TEXT_VIEW (gpdata->log_view));
-	gpdata->sw = gtk_scrolled_window_new (NULL, NULL);
+	gpdata->sw = gtk_scrolled_window_new ();
 	gtk_widget_set_size_request (gpdata->sw, 640, 480);
 	gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (gpdata->sw),
 			GTK_POLICY_AUTOMATIC,
 			GTK_POLICY_AUTOMATIC);
-	gtk_container_add(GTK_CONTAINER(gp), gpdata->sw);
-	gtk_container_add(GTK_CONTAINER(gpdata->sw), gpdata->log_view);
+	gtk_box_append(GTK_BOX(gp), gpdata->sw);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(gpdata->sw), gpdata->log_view);
 	gtk_text_buffer_set_text (gpdata->log_buffer, "Remmina Exec Plugin Logger", -1);
 
-	gtk_widget_show_all(gpdata->sw);
 }
+
+typedef struct {
+	GtkDialog *	dialog;
+	GMainLoop *		loop;
+	gint			response;
+	gboolean		destroyed;
+} ExecRunInfo;
+
+static void shutdown_loop(GMainLoop *loop)
+{
+	if (g_main_loop_is_running(loop))
+		g_main_loop_quit(loop);
+}
+
+void exec_dialog_cleanup(GObject *gobject, GAsyncResult *result, gpointer user_data)
+{
+	TRACE_CALL(__func__);
+	GError *err = NULL;
+
+	ExecRunInfo* eri = (ExecRunInfo*)user_data;
+	int button = gtk_alert_dialog_choose_finish (GTK_ALERT_DIALOG(gobject), result, &err);
+	if (err){
+		eri->response = 0;
+		shutdown_loop(eri->loop);
+		return;
+	}
+	
+	eri->response = button;
+	shutdown_loop(eri->loop);
+
+}
+
+
 
 static gboolean remmina_plugin_exec_run(RemminaProtocolWidget *gp)
 {
@@ -155,8 +189,9 @@ static gboolean remmina_plugin_exec_run(RemminaProtocolWidget *gp)
 	GError *error = NULL;
 	GPid child_pid;
 	gint child_stdout, child_stderr;
-	GtkDialog *dialog;
+	GtkAlertDialog *dialog;
 	GIOChannel *out_ch, *err_ch;
+	gint result = 0;
 
 	REMMINA_PLUGIN_DEBUG("[%s] Plugin run", PLUGIN_NAME);
 	RemminaPluginExecData *gpdata = GET_PLUGIN_DATA(gp);
@@ -218,21 +253,32 @@ static gboolean remmina_plugin_exec_run(RemminaProtocolWidget *gp)
 		g_io_add_watch(err_ch, G_IO_IN | G_IO_HUP, (GIOFunc)cb_err_watch, gp );
 
 	}else {
-		dialog = GTK_DIALOG(gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL,
-					GTK_MESSAGE_QUESTION, GTK_BUTTONS_YES_NO,
-			_("Warning: Running a command synchronously may cause Remmina not to respond.\nDo you really want to continue?")));
-		gint result = gtk_dialog_run (GTK_DIALOG (dialog));
-
+		dialog = gtk_alert_dialog_new(_("Warning: Running a command synchronously may cause Remmina not to respond.\nDo you really want to continue?"));
+		ExecRunInfo* eri = malloc(sizeof(ExecRunInfo));
+		eri->dialog = NULL;
+		eri->loop = NULL;
+		eri->response = GTK_RESPONSE_CANCEL;
+		eri->destroyed = FALSE;
+		const char* buttons[] = {_("Cancel"), _("Proceed"), NULL};
+		gtk_alert_dialog_set_buttons(dialog, buttons);
+		gtk_alert_dialog_set_cancel_button (dialog, 0); 
+  		gtk_alert_dialog_set_default_button (dialog, 1); 
+		//Blocking dialogs are not longer supported in GTK4, so use a new main loop to handle blocking on warning
+		gtk_alert_dialog_choose(dialog, NULL, NULL, exec_dialog_cleanup, eri);
+		eri->loop = g_main_loop_new(NULL, FALSE);
+		g_main_loop_run(eri->loop);
+		result = eri->response;
+		g_main_loop_unref(eri->loop);
+		g_free(eri);
 		switch (result)
 		{
-			case GTK_RESPONSE_YES:
+			case 1:
 				break;
 			default:
-				gtk_widget_destroy(GTK_WIDGET(dialog));
+				gtk_window_destroy(GTK_WINDOW(dialog));
 				return FALSE;
 				break;
-		}
-		gtk_widget_destroy(GTK_WIDGET(dialog));
+		} 
 		REMMINA_PLUGIN_DEBUG("[%s] Run Sync", PLUGIN_NAME);
 		g_spawn_sync (NULL,				    // CWD or NULL
 				argv,

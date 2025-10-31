@@ -39,7 +39,7 @@
 #include "config.h"
 #include <gtk/gtk.h>
 
-#define IDLE_ADD        gdk_threads_add_idle
+#define IDLE_ADD        g_idle_add
 #define TIMEOUT_ADD     gdk_threads_add_timeout
 #define CANCEL_ASYNC    pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL); pthread_testcancel();
 #define CANCEL_DEFER    pthread_setcanceltype(PTHREAD_CANCEL_DEFERRED, NULL);
@@ -80,11 +80,6 @@ void remmina_public_create_group(GtkGrid *grid, const gchar *group, gint row, gi
 
 gchar *remmina_public_combo_get_active_text(GtkComboBox *combo);
 
-#if !GTK_CHECK_VERSION(3, 22, 0)
-/* A function for gtk_menu_popup to get the position right below the widget specified by user_data */
-void remmina_public_popup_position(GtkMenu *menu, gint *x, gint *y, gboolean *push_in, gpointer user_data);
-#endif
-
 /* Combine two paths into one by correctly handling trailing slash. Return newly allocated string */
 gchar *remmina_public_combine_path(const gchar *path1, const gchar *path2);
 
@@ -104,15 +99,13 @@ gboolean remmina_public_get_xauth_cookie(const gchar *display, gchar **msg);
 gint remmina_public_open_xdisplay(const gchar *disp);
 
 /* Find hardware keycode for the requested keyval */
-guint16 remmina_public_get_keycode_for_keyval(GdkKeymap *keymap, guint keyval);
+guint16 remmina_public_get_keycode_for_keyval(GdkDisplay *display, guint keyval);
 /* Check if the requested keycode is a key modifier */
-gboolean remmina_public_get_modifier_for_keycode(GdkKeymap *keymap, guint16 keycode);
+gboolean remmina_public_get_modifier_for_keycode(GdkDisplay *display, guint16 keycode);
 /* Load a GtkBuilder object from a filename */
 GtkBuilder *remmina_public_gtk_builder_new_from_file(gchar *filename);
 /* Load a GtkBuilder object from a resource */
 GtkBuilder *remmina_public_gtk_builder_new_from_resource(gchar *resource);
-/* Change parent container for a widget */
-void remmina_public_gtk_widget_reparent(GtkWidget *widget, GtkContainer *container);
 /* Used to send desktop notifications */
 void remmina_public_send_notification(const gchar *notification_id, const gchar *notification_title, const gchar *notification_message);
 /* Validate the inserted value for a new resolution */
@@ -123,4 +116,3 @@ gchar *remmina_public_str_replace(const gchar *string, const gchar *search, cons
  * and overwrites the original string */
 gchar *remmina_public_str_replace_in_place(gchar *string, const gchar *search, const gchar *replacement);
 int remmina_public_split_resolution_string(const char *resolution_string, int *w, int *h);
-gboolean remmina_gtk_check_version(guint major, guint minor, guint micro);

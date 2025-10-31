@@ -43,7 +43,7 @@
 #include <gmodule.h>
 #include <json-glib/json-glib.h>
 #ifdef GDK_WINDOWING_X11
-#include <gdk/gdkx.h>
+//#include <gdk/gdkx.h>
 #elif defined(GDK_WINDOWING_WAYLAND)
 #include <gdk/gdkwayland.h>
 #endif
@@ -166,24 +166,6 @@ static gboolean remmina_plugin_manager_register_plugin(RemminaPlugin *plugin)
 	return TRUE;
 }
 
-gboolean remmina_gtksocket_available()
-{
-	GdkDisplayManager* dm;
-	GdkDisplay* d;
-	gboolean available;
-
-	dm = gdk_display_manager_get();
-	d = gdk_display_manager_get_default_display(dm);
-	available = FALSE;
-
-#ifdef GDK_WINDOWING_X11
-	if (GDK_IS_X11_DISPLAY(d)) {
-		/* GtkSocket support is available only under X.Org */
-		available = TRUE;
-	}
-#endif
-	return available;
-}
 
 RemminaPluginService remmina_plugin_manager_service =
 {
@@ -271,7 +253,6 @@ RemminaPluginService remmina_plugin_manager_service =
 	remmina_public_open_unix_sock,
 	remmina_public_get_server_port,
 	remmina_masterthread_exec_is_main_thread,
-	remmina_gtksocket_available,
 	remmina_protocol_widget_get_profile_remote_width,
 	remmina_protocol_widget_get_profile_remote_height,
 	remmina_protocol_widget_get_name,
@@ -285,6 +266,7 @@ RemminaPluginService remmina_plugin_manager_service =
 	remmina_protocol_widget_set_error,
 	remmina_protocol_widget_has_error,
 	remmina_protocol_widget_gtkviewport,
+	remmina_protocol_widget_get_gtkwindow,
 	remmina_protocol_widget_is_closed,
 	remmina_protocol_widget_get_file,
 	remmina_protocol_widget_panel_auth,
@@ -775,7 +757,7 @@ static gboolean remmina_plugin_manager_show_for_each_available(RemminaPlugin *pl
 void result_dialog_cleanup(GtkDialog * dialog, gint response_id, gpointer user_data)
 {
 	TRACE_CALL(__func__);
-	gtk_widget_destroy(GTK_WIDGET(dialog));
+	gtk_window_destroy(GTK_WINDOW(dialog));
 
 	gtk_widget_hide(remmina_plugin_signal_data->label);
 	gtk_spinner_stop(GTK_SPINNER(remmina_plugin_signal_data->spinner));
@@ -793,9 +775,9 @@ void remmina_plugin_manager_download_result_dialog(GtkDialog * dialog, gchar * m
 	remmina_plugin_signal_data->downloading = FALSE;
 
 	gtk_window_set_default_size(GTK_WINDOW(child_dialog), 500, 50);
-	gtk_container_add(GTK_CONTAINER (content_area), label);
+	gtk_box_append(GTK_BOX (content_area), label);
 	g_signal_connect(G_OBJECT(child_dialog), "response", G_CALLBACK(result_dialog_cleanup), NULL);
-	gtk_widget_show_all(child_dialog);
+	gtk_window_present(GTK_WINDOW(child_dialog));
 }
 
 void remmina_plugin_manager_toggle_checkbox(GtkCellRendererToggle * cell, gchar * path, GtkListStore * model)
@@ -1348,7 +1330,7 @@ void remmina_plugin_manager_on_response(GtkDialog * dialog, gint response_id, gp
 						if (gtk_widget_get_visible(label)) {
 							continue;
 						} else {
-							gtk_widget_show(label);
+							gtk_widget_set_visible(label, TRUE);
 							gtk_spinner_start(GTK_SPINNER(spinner));
 						}
 					}
@@ -1364,7 +1346,7 @@ void remmina_plugin_manager_on_response(GtkDialog * dialog, gint response_id, gp
 		}
 	}
 	else{
-		gtk_widget_destroy(GTK_WIDGET(dialog));
+		gtk_window_destroy(GTK_WINDOW(dialog));
 		remmina_plugin_window = NULL;
 	}
 	if (found == FALSE){
@@ -1379,6 +1361,7 @@ void remmina_plugin_manager_show(GtkWindow *parent)
 	GtkWidget *scrolledwindow;
 	GtkWidget *tree, *available_tree;
 	GtkWidget *label = gtk_label_new("Downloading...");
+	gtk_widget_set_visible(label, FALSE);
 	GtkCellRenderer *renderer;
 	GtkTreeViewColumn *column;
 	GtkListStore *store, *available_store;
@@ -1398,30 +1381,25 @@ void remmina_plugin_manager_show(GtkWindow *parent)
 
 		gtk_window_set_default_size(GTK_WINDOW(dialog), 800, 600);
 
-		scrolledwindow = gtk_scrolled_window_new(NULL, NULL);
-		gtk_widget_show(scrolledwindow);
-		gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolledwindow), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-		gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), scrolledwindow, TRUE, TRUE, 0);
+	scrolledwindow = gtk_scrolled_window_new();
+	gtk_widget_set_vexpand(scrolledwindow, TRUE);
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolledwindow), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+	gtk_box_append(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), scrolledwindow);
 
 		tree = gtk_tree_view_new();
 		available_tree = gtk_tree_view_new();
 		GtkWidget* tree_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-		gtk_container_add(GTK_CONTAINER(scrolledwindow), tree_box);
+		gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolledwindow), tree_box);
 
-		gtk_box_pack_end(GTK_BOX(tree_box), available_tree, TRUE, TRUE, 0);
+		
 		GtkLabel *label_available = (GtkLabel*)gtk_label_new("Available");
 		GtkLabel *label_installed = (GtkLabel*)gtk_label_new("Installed");
 		gtk_widget_set_halign(GTK_WIDGET(label_available), GTK_ALIGN_START);
 		gtk_widget_set_halign(GTK_WIDGET(label_installed), GTK_ALIGN_START);
-		gtk_box_pack_end(GTK_BOX(tree_box), GTK_WIDGET(label_available), TRUE, TRUE, 1);
-		gtk_box_pack_end(GTK_BOX(tree_box), tree, TRUE, TRUE, 10);
-		gtk_box_pack_end(GTK_BOX(tree_box), GTK_WIDGET(label_installed), TRUE, TRUE, 1);
-		
-		gtk_widget_show(tree);
-		gtk_widget_show(available_tree);
-		gtk_widget_show(tree_box);
-		gtk_widget_show(GTK_WIDGET(label_available));
-		gtk_widget_show(GTK_WIDGET(label_installed));
+		gtk_box_append(GTK_BOX(tree_box), GTK_WIDGET(label_installed));
+		gtk_box_append(GTK_BOX(tree_box), tree);
+		gtk_box_append(GTK_BOX(tree_box), GTK_WIDGET(label_available));
+		gtk_box_append(GTK_BOX(tree_box), available_tree);
 
 		store = gtk_list_store_new(6, G_TYPE_BOOLEAN, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
 		available_store = gtk_list_store_new(6, G_TYPE_BOOLEAN, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
@@ -1490,8 +1468,8 @@ void remmina_plugin_manager_show(GtkWindow *parent)
 
 		g_signal_connect(G_OBJECT(dialog), "response", G_CALLBACK(remmina_plugin_manager_on_response), data);
 
-		gtk_box_pack_end(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), label, FALSE, FALSE, 0);
-		gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), spinner, FALSE, FALSE, 0);
+		gtk_box_append(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), label);
+		gtk_box_prepend(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), spinner);
 
 	}
 	else {
@@ -1500,7 +1478,7 @@ void remmina_plugin_manager_show(GtkWindow *parent)
 	remmina_plugin_window = (GtkDialog*)dialog;
 	remmina_plugin_signal_data = data;
 
-	gtk_widget_show(GTK_WIDGET(dialog));
+	gtk_window_present(GTK_WINDOW(dialog));
 }
 
 RemminaFilePlugin* remmina_plugin_manager_get_import_file_handler(const gchar *file)
@@ -1580,3 +1558,4 @@ gboolean remmina_plugin_manager_is_encrypted_setting(RemminaProtocolPlugin *pp, 
 
 	return TRUE;
 }
+

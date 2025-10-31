@@ -34,12 +34,6 @@ list(
   REMMINA_SRCS
   "remmina_about.c"
   "remmina_about.h"
-  "remmina_applet_menu.c"
-  "remmina_applet_menu.h"
-  "remmina_applet_menu_item.c"
-  "remmina_applet_menu_item.h"
-  "remmina_avahi.c"
-  "remmina_avahi.h"
   "remmina.c"
   "remmina.h"
   "remmina_bug_report.c"
@@ -58,8 +52,6 @@ list(
   "remmina_file_manager.h"
   "remmina_ftp_client.c"
   "remmina_ftp_client.h"
-  "remmina_icon.c"
-  "remmina_icon.h"
   "remmina_key_chooser.c"
   "remmina_key_chooser.h"
   "remmina_log.c"
@@ -205,10 +197,11 @@ if(OPENSSL_FOUND)
 endif()
 
 option(WITH_VTE "Build with support for VTE" ON)
-if(GTK3_FOUND AND WITH_VTE)
+if(GTK4_FOUND AND WITH_VTE)
   set(_VTE_VERSION_NUMS 2.91 2.90)
   foreach(__VTE_VERSION ${_VTE_VERSION_NUMS})
     set(_VTE_VERSION_NUM ${__VTE_VERSION})
+    message("here")
     find_suggested_package(VTE)
     if(VTE_FOUND)
       break()
@@ -224,6 +217,9 @@ if(VTE_FOUND)
   add_definitions(-DHAVE_LIBVTE)
   include_directories(${VTE_INCLUDE_DIRS})
   target_link_libraries(remmina ${VTE_LIBRARIES})
+  message("main cmake")
+  message(${VTE_INCLUDE_DIRS})
+  message( ${VTE_LIBRARIES})
 endif()
 
 if(sodium_FOUND)
@@ -233,20 +229,7 @@ if(sodium_FOUND)
   target_link_libraries(remmina sodium)
 endif()
 
-option(HAVE_LIBAPPINDICATOR "Build with support for status icon. Appindicator is required" ON)
-if(GTK3_FOUND)
-    if(HAVE_LIBAPPINDICATOR)
-        find_required_package(APPINDICATOR)
-        if(APPINDICATOR_FOUND)
-            add_definitions(-DHAVE_LIBAPPINDICATOR)
-            include_directories(${APPINDICATOR_INCLUDE_DIRS})
-            target_link_libraries(remmina ${APPINDICATOR_LIBRARIES})
-            message(STATUS "AppIndicator library dirs ${APPINDICATOR_LIBRARIES}")
-            message(STATUS "AppIndicator include dirs ${APPINDICATOR_INCLUDE_DIRS}")
-        else()
-            message(FATAL_ERROR "AppIndicator not found")
-        endif()
-    endif()
+if(GTK4_FOUND)
   find_required_package(JSONGLIB)
   if(JSONGLIB_FOUND)
     include_directories(${JSONGLIB_INCLUDE_DIRS})

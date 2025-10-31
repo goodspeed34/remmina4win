@@ -41,6 +41,7 @@
 #include "remmina_log.h"
 #include "remmina_sodium.h"
 #include "remmina_passwd.h"
+#include "remmina_pref.h"
 #include "remmina/remmina_trace_calls.h"
 
 static RemminaPasswdDialog *remmina_passwd_dialog;
@@ -57,8 +58,8 @@ void remmina_passwd_repwd_on_changed(GtkEditable *editable, RemminaPasswdDialog 
 
 	provider = gtk_css_provider_new();
 
-	password = gtk_entry_get_text(remmina_passwd_dialog->entry_password);
-	verify = gtk_entry_get_text(remmina_passwd_dialog->entry_verify);
+	password = gtk_editable_get_text(GTK_EDITABLE(remmina_passwd_dialog->entry_password));
+	verify = gtk_editable_get_text(GTK_EDITABLE(remmina_passwd_dialog->entry_verify));
 	if (g_strcmp0(password, verify) == 0) {
 		color = g_strdup("green");
 		sensitive = TRUE;
@@ -76,8 +77,8 @@ void remmina_passwd_repwd_on_changed(GtkEditable *editable, RemminaPasswdDialog 
 						"  color: %s;\n"
 						"}\n"
 						, color)
-					, -1, NULL);
-	gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
+					, -1);
+	gtk_style_context_add_provider_for_display(gdk_display_get_default(),
 						  GTK_STYLE_PROVIDER(provider),
 						  GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
@@ -102,17 +103,56 @@ static void remmina_passwd_cancel_clicked(GtkButton *btn, gpointer user_data)
 static void remmina_passwd_submit_clicked(GtkButton *btn, gpointer user_data)
 {
 	TRACE_CALL(__func__);
-	remmina_passwd_dialog->password = gtk_entry_get_text(
-			GTK_ENTRY(remmina_passwd_dialog->entry_verify));
+	remmina_passwd_dialog->password = gtk_editable_get_text(
+			GTK_EDITABLE(remmina_passwd_dialog->entry_verify));
 	gtk_dialog_response (remmina_passwd_dialog->dialog, GTK_RESPONSE_ACCEPT);
 }
 
-gboolean remmina_passwd(GtkWindow *parent, gchar **unlock_password)
+
+void passwd_dialog_cleanup(GtkDialog * dialog, gint response_id, gpointer user_data)
+{
+	TRACE_CALL(__func__);
+
+	gchar *unlock_password;
+
+	switch (response_id)
+	{
+		case GTK_RESPONSE_ACCEPT:
+#if SODIUM_VERSION_INT >= 90200
+			//REMMINA_DEBUG ("Password before encryption: %s", remmina_passwd_dialog->password);
+			unlock_password = remmina_sodium_pwhash_str(remmina_passwd_dialog->password);
+#else
+			unlock_password = g_strdup(remmina_passwd_dialog->password);
+#endif
+			//REMMINA_DEBUG ("Password after encryption is: %s", *unlock_password);
+			remmina_passwd_dialog->password = NULL;
+			remmina_pref_set_value("unlock_password", g_strdup(unlock_password));
+			remmina_pref.unlock_password = g_strdup(unlock_password);
+			break;
+		default:
+			remmina_passwd_dialog->password = NULL;
+			unlock_password = NULL;
+			remmina_pref.unlock_password = "";
+			remmina_pref_set_value("unlock_password", "");
+			break;
+	}
+	if (unlock_password != NULL){
+		g_free(unlock_password), unlock_password = NULL;
+	}
+	gtk_window_destroy(GTK_WINDOW(remmina_passwd_dialog->dialog));
+	remmina_passwd_dialog->dialog = NULL;
+
+
+	gtk_window_destroy(GTK_WINDOW(dialog));
+
+
+}
+
+void remmina_passwd(GtkWindow *parent, gchar **unlock_password)
 {
 	TRACE_CALL(__func__);
 
 	remmina_passwd_dialog = g_new0(RemminaPasswdDialog, 1);
-	gboolean rc = FALSE;
 
 	remmina_passwd_dialog->builder = remmina_public_gtk_builder_new_from_resource("/org/remmina/Remmina/src/../data/ui/remmina_passwd.glade");
 	remmina_passwd_dialog->dialog = GTK_DIALOG(GET_OBJ("RemminaPasswdDialog"));
@@ -123,8 +163,6 @@ gboolean remmina_passwd(GtkWindow *parent, gchar **unlock_password)
 	remmina_passwd_dialog->entry_verify = GTK_ENTRY(GET_OBJ("entry_verify"));
 	gtk_entry_set_activates_default(GTK_ENTRY(remmina_passwd_dialog->entry_verify), TRUE);
 	remmina_passwd_dialog->button_submit = GTK_BUTTON(GET_OBJ("button_submit"));
-	gtk_widget_set_can_default(GTK_WIDGET(remmina_passwd_dialog->button_submit), TRUE);
-	gtk_widget_grab_default(GTK_WIDGET(remmina_passwd_dialog->button_submit));
 	remmina_passwd_dialog->button_cancel = GTK_BUTTON(GET_OBJ("button_cancel"));
 
 	g_signal_connect(remmina_passwd_dialog->entry_password, "activate",
@@ -135,27 +173,7 @@ gboolean remmina_passwd(GtkWindow *parent, gchar **unlock_password)
 			 G_CALLBACK(remmina_passwd_cancel_clicked), (gpointer)remmina_passwd_dialog);
 
 	/* Connect signals */
-	gtk_builder_connect_signals(remmina_passwd_dialog->builder, NULL);
+	g_signal_connect(G_OBJECT(remmina_passwd_dialog->dialog), "response", G_CALLBACK(passwd_dialog_cleanup), NULL);
+	gtk_window_present(GTK_WINDOW(remmina_passwd_dialog->dialog));
 
-	int result = gtk_dialog_run(remmina_passwd_dialog->dialog);
-	switch (result)
-	{
-		case GTK_RESPONSE_ACCEPT:
-#if SODIUM_VERSION_INT >= 90200
-			*unlock_password = remmina_sodium_pwhash_str(remmina_passwd_dialog->password);
-#else
-			*unlock_password = g_strdup(remmina_passwd_dialog->password);
-#endif
-			remmina_passwd_dialog->password = NULL;
-			rc = TRUE;
-			break;
-		default:
-			remmina_passwd_dialog->password = NULL;
-			*unlock_password = NULL;
-			rc = FALSE;
-			break;
-	}
-	gtk_widget_destroy(GTK_WIDGET(remmina_passwd_dialog->dialog));
-	remmina_passwd_dialog->dialog = NULL;
-	return rc;
 }

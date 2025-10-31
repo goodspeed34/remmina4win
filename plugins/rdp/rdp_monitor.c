@@ -71,6 +71,7 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 
 	GdkDisplay *display;
 	GdkMonitor *monitor;
+	GListModel *monitors;
 	gboolean has_custom_monitors = FALSE;
 
 	gboolean primary_found = FALSE;
@@ -96,8 +97,9 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 	*maxheight = freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight);
 
 	display = gdk_display_get_default ();
-	n_monitors = gdk_display_get_n_monitors(display);
-	
+	monitors = gdk_display_get_monitors(display);
+	n_monitors = g_list_model_get_n_items(monitors);
+
 	rdpMonitor* rdp_monitors = calloc(n_monitors + 1, sizeof(rdpMonitor));
 
 	/* we got monitorids as options */
@@ -118,14 +120,14 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 			}
 		}
 
-		monitor = gdk_display_get_monitor(display, i);
+		monitor = g_list_model_get_item(monitors, i);
 		if (monitor == NULL) {
 			REMMINA_PLUGIN_DEBUG("Monitor n %d does not exist or is not active", i);
 			index +=1;
 			continue;
 		}
 
-		monitor = gdk_display_get_monitor(display, index);
+		monitor = g_list_model_get_item(monitors, index);
 		current = &rdp_monitors[index];
 		REMMINA_PLUGIN_DEBUG("Monitor n %d", index);
 		/* If the desktop env in use doesn't have the working area concept
@@ -156,9 +158,13 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 			freerdp_settings_set_int32(settings, FreeRDP_MonitorLocalShiftX, current->x);
 			freerdp_settings_set_int32(settings, FreeRDP_MonitorLocalShiftY, current->y);
 		}
-		if (gdk_monitor_is_primary(monitor)) {
-			REMMINA_PLUGIN_DEBUG ("Primary monitor found with id: %d", index);
+		if (!primary_found && current->x == 0 &&
+				current->y == 0)
+		{
+			REMMINA_PLUGIN_DEBUG ("Monitor %d has 0,0 coordinates", index);
 			current->is_primary = TRUE;
+			freerdp_settings_set_int32(settings, FreeRDP_MonitorLocalShiftX, current->x);
+			freerdp_settings_set_int32(settings, FreeRDP_MonitorLocalShiftY, current->y);
 			primary_found = TRUE;
 			if (current->x != 0 || current->y != 0)
 			{
@@ -180,6 +186,12 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 		}
 		REMMINA_PLUGIN_DEBUG ("Local X Shift: %d", freerdp_settings_get_uint32(settings, FreeRDP_MonitorLocalShiftX));
 		REMMINA_PLUGIN_DEBUG ("Local Y Shift: %d", freerdp_settings_get_uint32(settings, FreeRDP_MonitorLocalShiftY));
+		current->x =
+			current->x - freerdp_settings_get_uint32(settings, FreeRDP_MonitorLocalShiftX);
+		REMMINA_PLUGIN_DEBUG("Monitor n %d calculated x: %d", index, current->x);
+		current->y =
+			current->y - freerdp_settings_get_uint32(settings, FreeRDP_MonitorLocalShiftY);
+		REMMINA_PLUGIN_DEBUG("Monitor n %d calculated y: %d", index, current->y);
 
 		if (buffer_offset == 0)
 			buffer_offset = g_sprintf(buffer + buffer_offset, "%d", i);

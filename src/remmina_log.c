@@ -52,6 +52,7 @@ gboolean logstart;
 #define REMMINA_IS_LOG_WINDOW(obj)            (G_TYPE_CHECK_INSTANCE_TYPE((obj), REMMINA_TYPE_LOG_WINDOW))
 #define REMMINA_IS_LOG_WINDOW_CLASS(klass)    (G_TYPE_CHECK_CLASS_TYPE((klass), REMMINA_TYPE_LOG_WINDOW))
 #define REMMINA_LOG_WINDOW_GET_CLASS(obj)     (G_TYPE_INSTANCE_GET_CLASS((obj), REMMINA_TYPE_LOG_WINDOW, RemminaLogWindowClass))
+#define REMMINA_LOG_WINDOW_TEXT_VIEW_MARGIN   7
 
 typedef struct _RemminaLogWindow {
 	GtkWindow window;
@@ -127,17 +128,19 @@ void remmina_log_start(void)
 
 		/* Header bar */
 		GtkWidget *header = gtk_header_bar_new ();
-		gtk_header_bar_set_show_close_button (GTK_HEADER_BAR (header), TRUE);
-		gtk_header_bar_set_title (GTK_HEADER_BAR (header), _("Remmina debugging window"));
-		gtk_header_bar_set_has_subtitle (GTK_HEADER_BAR (header), FALSE);
+		gtk_header_bar_set_show_title_buttons (GTK_HEADER_BAR (header), TRUE);
+		GtkLabel* header_title = (GtkLabel*)gtk_label_new_with_mnemonic(_("Remmina debugging window"));
+		gtk_header_bar_set_title_widget (GTK_HEADER_BAR (header), GTK_WIDGET(header_title));
+		
 		/* Stats */
 		GtkWidget *getstat = gtk_button_new ();
 		gtk_widget_set_tooltip_text (getstat, _("Paste system info in the Remmina debugging window"));
 		GIcon *icon = g_themed_icon_new ("edit-paste-symbolic");
-		GtkWidget *image = gtk_image_new_from_gicon (icon, GTK_ICON_SIZE_BUTTON);
+		GtkWidget *image = gtk_image_new_from_gicon (icon);
 		g_object_unref (icon);
-		gtk_container_add (GTK_CONTAINER (getstat), image);
+		gtk_button_set_child (GTK_BUTTON (getstat), image);
 		gtk_header_bar_pack_start (GTK_HEADER_BAR (header), getstat);
+		
 		/* Start logging */
 		GtkWidget *start = gtk_switch_new ();
 		logstart = TRUE;
@@ -147,10 +150,10 @@ void remmina_log_start(void)
 
 		gtk_window_set_titlebar (GTK_WINDOW (log_window), header);
 
-		g_signal_connect(getstat, "button-press-event", G_CALLBACK(remmina_log_stats), NULL);
+		g_signal_connect(getstat, "clicked", G_CALLBACK(remmina_log_stats), NULL);
 		g_signal_connect(start, "notify::active", G_CALLBACK(remmina_log_start_stop), NULL);
 		g_signal_connect(G_OBJECT(log_window), "destroy", G_CALLBACK(remmina_log_end), NULL);
-		gtk_widget_show_all(log_window);
+		gtk_window_present(GTK_WINDOW(log_window));
 	}
 
 	remmina_log_print(_("This window can help you find connection problems.\n"
@@ -459,17 +462,15 @@ void remmina_log_printf(const gchar *fmt, ...)
 	IDLE_ADD(remmina_log_print_real, text);
 }
 
-static gboolean remmina_log_on_keypress(GtkWidget *widget, GdkEvent *event, gpointer user_data)
+static gboolean remmina_log_on_keypress(GtkWidget *widget, guint keyval, guint keycode, GdkModifierType state, gpointer user_data)
 {
 	TRACE_CALL(__func__);
 
 	if (!log_window)
 		return FALSE;
 
-	GdkEventKey *e = (GdkEventKey *)event;
-
-	if ((e->state & GDK_CONTROL_MASK) == GDK_CONTROL_MASK) {
-		if (e->keyval == GDK_KEY_t) {
+	if ((state & GDK_CONTROL_MASK) == GDK_CONTROL_MASK) {
+		if (keyval == GDK_KEY_t) {
 			remmina_log_stats();
 		}
 		return TRUE;
@@ -484,22 +485,28 @@ static void remmina_log_window_init(RemminaLogWindow *logwin)
 	GtkWidget *scrolledwindow;
 	GtkWidget *widget;
 
-	gtk_container_set_border_width(GTK_CONTAINER(logwin), 4);
+	//gtk_container_set_border_width(GTK_CONTAINER(logwin), 4);
 
-	scrolledwindow = gtk_scrolled_window_new(NULL, NULL);
-	gtk_widget_show(scrolledwindow);
+	scrolledwindow = gtk_scrolled_window_new();
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolledwindow), GTK_POLICY_NEVER, GTK_POLICY_ALWAYS);
-	gtk_container_add(GTK_CONTAINER(logwin), scrolledwindow);
+	gtk_window_set_child(GTK_WINDOW(logwin), scrolledwindow);
 
 	widget = gtk_text_view_new();
-	gtk_widget_show(widget);
 	gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(widget), GTK_WRAP_WORD_CHAR);
 	gtk_text_view_set_editable(GTK_TEXT_VIEW(widget), FALSE);
 	gtk_text_view_set_monospace(GTK_TEXT_VIEW(widget), TRUE);
-	gtk_container_add(GTK_CONTAINER(scrolledwindow), widget);
+	/* set margin */
+	gtk_text_view_set_left_margin(GTK_TEXT_VIEW(widget), REMMINA_LOG_WINDOW_TEXT_VIEW_MARGIN);
+	gtk_text_view_set_right_margin(GTK_TEXT_VIEW(widget), REMMINA_LOG_WINDOW_TEXT_VIEW_MARGIN);
+	gtk_text_view_set_top_margin(GTK_TEXT_VIEW(widget), REMMINA_LOG_WINDOW_TEXT_VIEW_MARGIN);
+	gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(widget), REMMINA_LOG_WINDOW_TEXT_VIEW_MARGIN);
+	
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolledwindow), widget);
 	logwin->log_view = widget;
 	logwin->log_buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(widget));
 
-	g_signal_connect(G_OBJECT(logwin->log_view), "key-press-event", G_CALLBACK(remmina_log_on_keypress), (gpointer)logwin);
+	GtkEventControllerKey* key_event_controller = (GtkEventControllerKey*)gtk_event_controller_key_new();
+	gtk_widget_add_controller(GTK_WIDGET(logwin->log_view), GTK_EVENT_CONTROLLER(key_event_controller));
+	g_signal_connect(key_event_controller, "key-pressed", G_CALLBACK(remmina_log_on_keypress), (gpointer)logwin);
 }
 

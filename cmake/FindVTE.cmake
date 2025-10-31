@@ -33,15 +33,17 @@ if(${_VTE_VERSION_NUM} VERSION_LESS 2.91)
 	string(REPLACE . _ _VTE_LIB_NAME ${_VTE_LIB_NAME})
 endif()
 
+set(_VTE_VERSION ${_VTE_VERSION}-gtk4)
+set(_VTE_LIB_NAME ${_VTE_LIB_NAME}-gtk4)
 pkg_check_modules(PC_VTE ${_VTE_VERSION})
 
 find_path(VTE_INCLUDE_DIR NAMES vte/vte.h
 	HINTS ${PC_VTE_INCLUDEDIR} ${PC_VTE_INCLUDE_DIRS}
 	PATH_SUFFIXES ${_VTE_VERSION})
 
-find_library(VTE_LIBRARY NAMES ${_VTE_LIB_NAME})
-
+	find_library(VTE_LIBRARY NAMES ${_VTE_LIB_NAME})
 include(FindPackageHandleStandardArgs)
+
 
 find_package_handle_standard_args(VTE DEFAULT_MSG VTE_LIBRARY VTE_INCLUDE_DIR)
 

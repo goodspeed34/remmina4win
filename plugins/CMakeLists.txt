@@ -91,7 +91,7 @@ if(LIBVNCSERVER_FOUND)
     add_subdirectory(vnc)
 endif()
 
-option(WITH_GVNC "Build GVNC plugin" OFF)
+option(WITH_GVNC "Build GVNC plugin" ON)
 if(WITH_GVNC)
     message(STATUS "Enabling GVNC plugin.")
     add_definitions(-DWITH_GVNC)

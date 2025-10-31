@@ -2,7 +2,7 @@
 <!-- Generated with glade 3.18.3 -->
 <interface>
   <requires lib="gtk+" version="3.0"/>
-  <object class="GtkActionGroup" id="actiongroup_actions">
+  <!-- <object class="GtkActionGroup" id="actiongroup_actions">
     <child>
       <object class="GtkAction" id="action_close">
         <property name="label" translatable="yes">Close</property>
@@ -33,7 +33,7 @@
         <signal name="activate" handler="remmina_string_list_on_action_down" swapped="no"/>
       </object>
     </child>
-  </object>
+  </object> -->
   <object class="GtkListStore" id="liststore_items">
     <columns>
       <!-- column-name Item 1 -->
@@ -45,75 +45,53 @@
   <object class="GtkDialog" id="DialogStringList">
     <property name="width_request">400</property>
     <property name="height_request">250</property>
-    <property name="can_focus">False</property>
-    <property name="border_width">5</property>
+    <property name="can_focus">True</property>
     <property name="modal">True</property>
-    <property name="type_hint">dialog</property>
-    <child internal-child="vbox">
+    <child>
       <object class="GtkBox" id="dialog-vbox1">
-        <property name="can_focus">False</property>
+        <property name="can_focus">True</property>
         <property name="orientation">vertical</property>
         <property name="spacing">8</property>
-        <child internal-child="action_area">
-          <object class="GtkButtonBox" id="dialog-action_area1">
-            <property name="can_focus">False</property>
-            <property name="layout_style">end</property>
-            <child>
-              <object class="GtkButton" id="button_close">
-                <property name="label" translatable="yes">Close</property>
-                <property name="visible">True</property>
-                <property name="can_focus">True</property>
-                <property name="receives_default">True</property>
-                <property name="use_underline">True</property>
-              </object>
-              <packing>
-                <property name="expand">True</property>
-                <property name="fill">True</property>
-                <property name="position">1</property>
-              </packing>
-            </child>
-          </object>
-          <packing>
-            <property name="expand">False</property>
-            <property name="fill">False</property>
-            <property name="position">0</property>
-          </packing>
-        </child>
+
         <child>
           <object class="GtkGrid" id="grid_content">
             <property name="visible">True</property>
-            <property name="can_focus">False</property>
+            <property name="can_focus">True</property>
             <property name="row_spacing">5</property>
             <property name="column_spacing">7</property>
             <child>
               <object class="GtkButton" id="button_down">
-                <property name="use_action_appearance">False</property>
-                <property name="related_action">action_down</property>
                 <property name="visible">True</property>
                 <property name="can_focus">True</property>
                 <property name="receives_default">True</property>
                 <property name="tooltip_text" translatable="yes">Move down</property>
+                <signal name="clicked" handler="remmina_string_list_on_action_down" swapped="no"/>
+                 <layout>
+                  <property name="column">1</property>
+                  <property name="row">4</property>
+                </layout>
                 <child>
                   <object class="GtkImage" id="image_down">
                     <property name="visible">True</property>
                     <property name="can_focus">False</property>
                     <property name="icon_name">go-down</property>
+                                 
                   </object>
                 </child>
               </object>
-              <packing>
-                <property name="left_attach">1</property>
-                <property name="top_attach">4</property>
-              </packing>
+
             </child>
             <child>
               <object class="GtkButton" id="button_up">
-                <property name="use_action_appearance">False</property>
-                <property name="related_action">action_up</property>
                 <property name="visible">True</property>
                 <property name="can_focus">True</property>
                 <property name="receives_default">True</property>
                 <property name="tooltip_text" translatable="yes">Move up</property>
+                <signal name="clicked" handler="remmina_string_list_on_action_up" swapped="no"/>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">3</property>
+                </layout>
                 <child>
                   <object class="GtkImage" id="image_up">
                     <property name="visible">True</property>
@@ -122,19 +100,19 @@
                   </object>
                 </child>
               </object>
-              <packing>
-                <property name="left_attach">1</property>
-                <property name="top_attach">3</property>
-              </packing>
+              
             </child>
             <child>
               <object class="GtkButton" id="button_remove">
-                <property name="use_action_appearance">False</property>
-                <property name="related_action">action_remove</property>
                 <property name="visible">True</property>
                 <property name="can_focus">True</property>
                 <property name="receives_default">True</property>
                 <property name="tooltip_text" translatable="yes">_Remove</property>
+                <signal name="clicked" handler="remmina_string_list_on_action_remove" swapped="no"/>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">2</property>
+                </layout>
                 <child>
                   <object class="GtkImage" id="image_remove">
                     <property name="visible">True</property>
@@ -143,19 +121,19 @@
                   </object>
                 </child>
               </object>
-              <packing>
-                <property name="left_attach">1</property>
-                <property name="top_attach">2</property>
-              </packing>
+              
             </child>
             <child>
               <object class="GtkButton" id="button_add">
-                <property name="use_action_appearance">False</property>
-                <property name="related_action">action_add</property>
                 <property name="visible">True</property>
                 <property name="can_focus">True</property>
                 <property name="receives_default">True</property>
                 <property name="tooltip_text" translatable="yes">Add</property>
+                <signal name="clicked" handler="remmina_string_list_on_action_add" swapped="no"/>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">1</property>
+                </layout>
                 <child>
                   <object class="GtkImage" id="image_add">
                     <property name="visible">True</property>
@@ -164,10 +142,19 @@
                   </object>
                 </child>
               </object>
-              <packing>
-                <property name="left_attach">1</property>
-                <property name="top_attach">1</property>
-              </packing>
+              
+            </child>
+            <child>
+            
+            </child>
+             <child type="action">
+              <object class="GtkButton" id="button_close">
+                <property name="label" translatable="yes">Close</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">6</property>
+                </layout>
+              </object>
             </child>
             <child>
               <object class="GtkScrolledWindow" id="scrolledwindow_items">
@@ -175,7 +162,11 @@
                 <property name="can_focus">True</property>
                 <property name="hexpand">True</property>
                 <property name="vexpand">True</property>
-                <property name="shadow_type">in</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">1</property>
+                  <property name="row-span">5</property>
+                </layout>
                 <child>
                   <object class="GtkTreeView" id="treeview_items">
                     <property name="visible">True</property>
@@ -215,22 +206,8 @@
                   </object>
                 </child>
               </object>
-              <packing>
-                <property name="left_attach">0</property>
-                <property name="top_attach">1</property>
-                <property name="height">5</property>
-              </packing>
             </child>
             <child>
-              <object class="GtkLabel" id="label_status">
-                <property name="can_focus">False</property>
-                <property name="label">STATUS</property>
-              </object>
-              <packing>
-                <property name="left_attach">0</property>
-                <property name="top_attach">6</property>
-                <property name="width">2</property>
-              </packing>
             </child>
             <child>
               <object class="GtkLabel" id="label_placeholder">
@@ -238,33 +215,27 @@
                 <property name="can_focus">False</property>
                 <property name="vexpand">True</property>
               </object>
-              <packing>
-                <property name="left_attach">1</property>
-                <property name="top_attach">5</property>
-              </packing>
             </child>
             <child>
               <object class="GtkLabel" id="label_title">
                 <property name="can_focus">False</property>
                 <property name="label">TITLE</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">0</property>
+                  <property name="column-span">2</property>
+                </layout>
               </object>
-              <packing>
-                <property name="left_attach">0</property>
-                <property name="top_attach">0</property>
-                <property name="width">2</property>
-              </packing>
             </child>
           </object>
-          <packing>
-            <property name="expand">True</property>
-            <property name="fill">True</property>
-            <property name="position">1</property>
-          </packing>
         </child>
+       
       </object>
     </child>
+   
     <action-widgets>
       <action-widget response="-7">button_close</action-widget>
-    </action-widgets>
+  </action-widgets>
+
   </object>
 </interface>
