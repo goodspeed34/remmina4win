@@ -2061,6 +2061,14 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 
 	freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardLayout, remmina_rdp_settings_get_keyboard_layout());
 
+#ifdef __APPLE__
+	/* Force keyboard type and Unicode mode on macOS to fix mapping issues */
+	freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardType, 4); /* IBM Enhanced */
+	guint32 keyboard_subtype = 0; /* ANSI */
+	freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardSubType, keyboard_subtype);
+	freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardFunctionKey, 12); /* F12 */
+#endif
+
 	if (remmina_plugin_service->file_get_int(remminafile, "console", FALSE))
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_ConsoleSession, TRUE);
 

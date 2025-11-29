@@ -77,6 +77,12 @@ void remmina_rdp_settings_init(void)
 guint remmina_rdp_settings_get_keyboard_layout(void)
 {
 	TRACE_CALL(__func__);
+
+	/* Force US English keyboard layout (0x00000409) on macOS to fix mapping issues */
+#ifdef __APPLE__
+	return 0x00000409;
+#endif
+
 	return keyboard_layout;
 }
 

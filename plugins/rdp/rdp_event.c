@@ -884,6 +884,8 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 			}
 #ifdef GDK_WINDOWING_X11
 			DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
+#elif defined(__APPLE__)
+			DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
 #else
 			DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
 #endif
@@ -902,6 +904,188 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 		} else {
 			hardware_keycode = event->hardware_keycode;
 			unicode_keyval = gdk_keyval_to_unicode(event->keyval);
+
+			/* Fix all problematic keys on macOS - send as keycode not Unicode */
+#ifdef __APPLE__
+			switch (event->keyval) {
+				case GDK_KEY_BackSpace:
+					rdp_event.key_event.key_code = 0x0E; /* Backspace */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Tab:
+					rdp_event.key_event.key_code = 0x0F; /* Tab */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Return:
+				case GDK_KEY_KP_Enter:
+					rdp_event.key_event.key_code = 0x1C; /* Enter */
+					if (event->keyval == GDK_KEY_KP_Enter) {
+						rdp_event.key_event.extended = true; /* Numpad Enter */
+					} else {
+						rdp_event.key_event.extended = false;
+					}
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Shift_L:
+					rdp_event.key_event.key_code = 0x2A; /* Left Shift */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Shift_R:
+					rdp_event.key_event.key_code = 0x36; /* Right Shift */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Control_L:
+					rdp_event.key_event.key_code = 0x1D; /* Left Ctrl */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Control_R:
+					rdp_event.key_event.key_code = 0x1D; /* Right Ctrl */
+					rdp_event.key_event.extended = true; /* Extended flag for Right Ctrl */
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Alt_L:
+					rdp_event.key_event.key_code = 0x38; /* Left Alt */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Alt_R:
+				case GDK_KEY_Meta_L:
+				case GDK_KEY_Meta_R:
+					rdp_event.key_event.key_code = 0x38; /* Right Alt/Meta */
+					rdp_event.key_event.extended = true; /* Extended flag for Right Alt */
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Caps_Lock:
+					rdp_event.key_event.key_code = 0x3A; /* Caps Lock */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Escape:
+					rdp_event.key_event.key_code = 0x01; /* Escape */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_space:
+					rdp_event.key_event.key_code = 0x39; /* Space */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				/* Arrow keys */
+				case GDK_KEY_Up:
+					rdp_event.key_event.key_code = 0x48; /* Up Arrow */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Down:
+					rdp_event.key_event.key_code = 0x50; /* Down Arrow */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Left:
+					rdp_event.key_event.key_code = 0x4B; /* Left Arrow */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Right:
+					rdp_event.key_event.key_code = 0x4D; /* Right Arrow */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				/* Function keys F1-F12 */
+				case GDK_KEY_F1: case GDK_KEY_F2: case GDK_KEY_F3: case GDK_KEY_F4:
+				case GDK_KEY_F5: case GDK_KEY_F6: case GDK_KEY_F7: case GDK_KEY_F8:
+				case GDK_KEY_F9: case GDK_KEY_F10: case GDK_KEY_F11: case GDK_KEY_F12:
+					rdp_event.key_event.key_code = 0x3B + (event->keyval - GDK_KEY_F1); /* F1-F12 scancodes */
+					rdp_event.key_event.extended = false;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				/* Navigation keys */
+				case GDK_KEY_Home:
+					rdp_event.key_event.key_code = 0x47; /* Home */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_End:
+					rdp_event.key_event.key_code = 0x4F; /* End */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Page_Up:
+					rdp_event.key_event.key_code = 0x49; /* Page Up */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Page_Down:
+					rdp_event.key_event.key_code = 0x51; /* Page Down */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Insert:
+					rdp_event.key_event.key_code = 0x52; /* Insert */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				case GDK_KEY_Delete:
+					rdp_event.key_event.key_code = 0x53; /* Delete */
+					rdp_event.key_event.extended = true;
+					rdp_event.key_event.extended1 = FALSE;
+					remmina_rdp_event_event_push(gp, &rdp_event);
+					keypress_list_add(gp, rdp_event);
+					return TRUE;
+				default:
+					/* Continue with normal Unicode processing for other keys */
+					break;
+			}
+#endif
 			/* Decide when whe should send a keycode or a Unicode character.
 			 * - All non char keys (Shift, Alt, Super) should be sent as keycode
 			 * - Space should be sent as keycode (see issue #1364)
@@ -922,6 +1106,8 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 					keyboard_type = WINPR_KBD_TYPE_IBM_ENHANCED;
 				}
 #ifdef GDK_WINDOWING_X11
+				DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
+#elif defined(__APPLE__)
 				DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
 #else
 				DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
@@ -1034,7 +1220,12 @@ void remmina_rdp_event_init(RemminaProtocolWidget *gp)
 	remmina_plugin_service->protocol_plugin_register_hostkey(gp, rfi->drawing_area);
 
 	s = remmina_plugin_service->pref_get_value("rdp_use_client_keymap");
+#ifdef __APPLE__
+	/* Force client keyboard mapping on macOS to fix key mapping issues */
+	rfi->use_client_keymap = TRUE;
+#else
 	rfi->use_client_keymap = (s && s[0] == '1' ? TRUE : FALSE);
+#endif
 	g_free(s), s = NULL;
 
 	/* Read special keymap from profile file, if exists */
