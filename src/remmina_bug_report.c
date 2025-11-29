@@ -258,7 +258,7 @@ JsonNode *remmina_bug_report_get_all(void)
 		json_builder_begin_object(b_inner);
 		
 		if (include_system_info){
-			n = remmina_info_stats_get_all();
+			n = remmina_info_stats_get_all(TRUE);
 
 			json_builder_set_member_name(b_outer, "System_Info_Enabled");
 			json_builder_add_string_value(b_outer, "ON");

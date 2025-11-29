@@ -74,7 +74,7 @@ static void remmina_log_stats(void)
 	TRACE_CALL(__func__);
 	JsonNode *n;
 
-	n = remmina_info_stats_get_all();
+	n = remmina_info_stats_get_all(FALSE);
 	if (n != NULL) {
 
 		JsonGenerator *g = json_generator_new();
