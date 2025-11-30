@@ -1805,10 +1805,11 @@ static gboolean remmina_file_editor_validate_settings(RemminaFileEditor *	gfe,
 	setting_iter = protocol_plugin->basic_settings;
 	if (setting_iter) {
 		while (setting_iter->type != REMMINA_PROTOCOL_SETTING_TYPE_END) {
+			/* Security fix: Check for null pointer instead of crashing */
 			if (setting_iter->name == NULL) {
-				g_error("Internal error: a setting name in protocol plugin %s is "
-					"null. Please fix RemminaProtocolSetting struct content.",
-					protocol_plugin->name);
+				g_critical("Security: Null setting name detected in protocol plugin %s. Skipping corrupted setting to prevent crash.", protocol_plugin->name);
+				setting_iter++;
+				continue;
 			} else if ((gchar *)setting_name_to_validate) {
 				if (strcmp((gchar *)setting_name_to_validate, setting_iter->name) == 0) {
 

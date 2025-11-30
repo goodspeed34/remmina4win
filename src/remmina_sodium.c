@@ -106,8 +106,9 @@ gchar *remmina_sodium_pwhash(const gchar *pass)
 			  opslimit,
 			  memlimit,
 			  crypto_pwhash_ALG_DEFAULT) != 0) {
-		g_error("%s - Out of memory!", __func__);
-		exit(1);
+		/* Security fix: Handle memory allocation failure gracefully instead of crashing */
+		g_critical("Security: Memory allocation failed during password hashing in %s. System may be low on memory.", __func__);
+		return NULL;
 	}
 
 	g_info("%s - Password hashed", __func__);
@@ -148,8 +149,9 @@ gchar *remmina_sodium_pwhash_str(const gchar *pass)
 	if (crypto_pwhash_str(key, pass, strlen(pass),
 			      opslimit,
 			      memlimit) != 0) {
-		g_error("%s - Out of memory!", __func__);
-		exit(1);
+		/* Security fix: Handle memory allocation failure gracefully instead of crashing */
+		g_critical("Security: Memory allocation failed during password hashing in %s. System may be low on memory.", __func__);
+		return NULL;
 	}
 
 	g_info("%s - Password hashed", __func__);
