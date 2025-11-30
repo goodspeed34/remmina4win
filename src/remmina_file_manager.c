@@ -94,12 +94,28 @@ gchar *remmina_file_get_datadir(void)
 	return remminadir;
 }
 
-/** @todo remmina_pref_file_do_copy and remmina_file_manager_do_copy to remmina_files_copy */
-static gboolean remmina_file_manager_do_copy(const char *src_path, const char *dst_path)
+/**
+ * Unified file copy function - consolidates duplicate implementations from
+ * remmina_pref_file_do_copy and remmina_file_manager_do_copy
+ *
+ * @param src_path Source file path
+ * @param dst_path Destination file path
+ * @return TRUE on success, FALSE on failure
+ *
+ * Note: Does not overwrite target if it exists (G_FILE_COPY_NONE flag)
+ */
+gboolean remmina_files_copy(const char *src_path, const char *dst_path)
 {
-	GFile *src = g_file_new_for_path(src_path), *dst = g_file_new_for_path(dst_path);
-	/* We don’t overwrite the target if it exists */
-	const gboolean ok = g_file_copy(src, dst, G_FILE_COPY_NONE, NULL, NULL, NULL, NULL);
+	GFile *src, *dst;
+	gboolean ok;
+
+	g_return_val_if_fail(src_path != NULL && dst_path != NULL, FALSE);
+
+	src = g_file_new_for_path(src_path);
+	dst = g_file_new_for_path(dst_path);
+
+	/* We don't overwrite the target if it exists */
+	ok = g_file_copy(src, dst, G_FILE_COPY_NONE, NULL, NULL, NULL, NULL);
 
 	g_object_unref(dst);
 	g_object_unref(src);
@@ -146,7 +162,7 @@ void remmina_file_manager_init(void)
 	if (g_file_test(remminadir, G_FILE_TEST_IS_DIR)) {
 		dir = g_dir_open(remminadir, 0, NULL);
 		while ((filename = g_dir_read_name(dir)) != NULL) {
-			remmina_file_manager_do_copy(
+			remmina_files_copy(
 				g_build_path("/", remminadir, filename, NULL),
 				g_build_path("/", g_get_user_data_dir(),
 					     "remmina", filename, NULL));
@@ -163,7 +179,7 @@ void remmina_file_manager_init(void)
 		if (g_file_test(remminadir, G_FILE_TEST_IS_DIR)) {
 			dir = g_dir_open(remminadir, 0, NULL);
 			while ((filename = g_dir_read_name(dir)) != NULL) {
-				remmina_file_manager_do_copy(
+				remmina_files_copy(
 					g_build_path("/", remminadir, filename, NULL),
 					g_build_path("/", g_get_user_data_dir(),
 						     "remmina", filename, NULL));

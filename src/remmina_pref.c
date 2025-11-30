@@ -52,6 +52,7 @@
 
 #include "remmina_public.h"
 #include "remmina_string_array.h"
+#include "remmina_file_manager.h"
 #include "remmina_pref.h"
 #include "remmina_log.h"
 #include "remmina/remmina_trace_calls.h"
@@ -166,18 +167,6 @@ static void remmina_pref_init_keymap(void)
 	g_key_file_free(gkeyfile);
 }
 
-/** @todo remmina_pref_file_do_copy and remmina_file_manager_do_copy to remmina_files_copy */
-static gboolean remmina_pref_file_do_copy(const char *src_path, const char *dst_path)
-{
-	GFile *src = g_file_new_for_path(src_path), *dst = g_file_new_for_path(dst_path);
-	/* We don’t overwrite the target if it exists, because overwrite is not set */
-	const gboolean ok = g_file_copy(src, dst, G_FILE_COPY_NONE, NULL, NULL, NULL, NULL);
-
-	g_object_unref(dst);
-	g_object_unref(src);
-
-	return ok;
-}
 
 void remmina_pref_file_load_colors(GKeyFile *gkeyfile, RemminaColorPref *color_pref)
 {
@@ -250,7 +239,7 @@ void remmina_pref_init(void)
 		remmina_pref_path = g_build_path("/", remmina_dir, filename, NULL);
 		user_config_path = g_build_path("/", g_get_user_config_dir(),
 				     "remmina", filename, NULL);
-		remmina_pref_file_do_copy(remmina_pref_path, user_config_path);
+		remmina_files_copy(remmina_pref_path, user_config_path);
 		g_dir_close(dir);
 		g_free(remmina_pref_path);
 		g_free(user_config_path);
@@ -268,7 +257,7 @@ void remmina_pref_init(void)
 				remmina_pref_path = g_build_path("/", remmina_dir, filename, NULL);
 				user_config_path = g_build_path("/", g_get_user_config_dir(),
 							"remmina", filename, NULL);
-				remmina_pref_file_do_copy(remmina_pref_path, user_config_path);
+				remmina_files_copy(remmina_pref_path, user_config_path);
 				g_free(remmina_pref_path);
 				g_free(user_config_path);
 			}

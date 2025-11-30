@@ -57,6 +57,7 @@
 #include "remmina_pref.h"
 #include "remmina_ssh_plugin.h"
 #include "remmina_masterthread_exec.h"
+#include "remmina_utils.h"
 
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
@@ -590,12 +591,12 @@ static void remmina_ssh_keystroke(RemminaProtocolWidget *gp, const guint keystro
 static void jit_regex(VteRegex *regex, char const *pattern)
 {
 	TRACE_CALL(__func__);
-	GError *error;
+	GError *error = NULL;
 
 	if (!vte_regex_jit(regex, PCRE2_JIT_COMPLETE, &error) ||
-	    !vte_regex_jit(regex, PCRE2_JIT_PARTIAL_SOFT, &error))
-		if (!g_error_matches(error, VTE_REGEX_ERROR, -45 /* PCRE2_ERROR_JIT_BADOPTION: JIT not supported */))
-			REMMINA_DEBUG("JITing regex “%s” failed: %s\n", pattern, error->message);
+	    !vte_regex_jit(regex, PCRE2_JIT_PARTIAL_SOFT, &error)) {
+		remmina_utils_handle_vte_regex_error(&error, pattern, __func__);
+	}
 }
 
 static VteRegex *compile_regex_for_search(char const *pattern, gboolean caseless, GError **error)
@@ -1054,11 +1055,9 @@ remmina_plugin_ssh_terminal_init(RemminaProtocolWidget *gp, gboolean is_terminal
 		for (i = 0; dirs[i] != NULL; ++i) {
 			remmina_dir = g_build_path("/", dirs[i], "remmina", "theme", NULL);
 			GDir *system_data_dir = g_dir_open(remmina_dir, 0, &error);
-			// ignoring this error is OK, because the folder may not exist
-			if (error) {
-				g_error_free(error);
-				error = NULL;
-			} else {
+			// Error handling for missing theme folder is OK
+			remmina_utils_handle_error(&error, "opening theme directory", __func__);
+			if (system_data_dir) {
 				if (system_data_dir) {
 					g_dir_close(system_data_dir);
 					g_free(remmina_colors_file);

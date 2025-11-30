@@ -331,7 +331,7 @@ static gchar *remmina_utils_read_distrofile(gchar *filename)
 		return NULL;
 
 	if (!g_file_get_contents(filename, &distro_desc, &file_sz, &err)) {
-		g_error_free(err);
+		remmina_utils_handle_error(&err, "reading file contents", __func__);
 		return NULL;
 	}
 
@@ -1111,8 +1111,7 @@ int remmina_compress_from_file_to_file(GFile *source, GFile *dest)
 	GFileOutputStream *g_output_stream = g_file_append_to(dest, G_FILE_CREATE_NONE, NULL, &error);
 
 	if (g_output_stream == NULL) {
-		REMMINA_DEBUG("Error appending to file: %s", error->message);
-		g_error_free(error);
+		remmina_utils_handle_error(&error, "appending to file", __func__);
 		g_object_unref(base_stream);
 		g_object_unref(gzlib_compressor);
 		g_object_unref(converted_input_stream);
@@ -1122,8 +1121,7 @@ int remmina_compress_from_file_to_file(GFile *source, GFile *dest)
 	}
 	g_output_stream_write_all(G_OUTPUT_STREAM(g_output_stream), converted, total_read, bytes_written, NULL, &error);
 	if (error != NULL) {
-		REMMINA_DEBUG("Error writing all bytes to file: %s", error->message);
-		g_error_free(error);
+		remmina_utils_handle_error(&error, "writing file contents", __func__);
 		g_object_unref(base_stream);
 		g_object_unref(gzlib_compressor);
 		g_object_unref(converted_input_stream);
@@ -1140,4 +1138,72 @@ int remmina_compress_from_file_to_file(GFile *source, GFile *dest)
 	g_free(bytes_written);
 	g_free(converted);
 	return total_read;
+}
+
+/**
+ * Standardized error handling for general errors.
+ * Provides consistent error logging and cleanup across all modules.
+ *
+ * @param error Pointer to GError to handle and free (can be NULL)
+ * @param context Context description for the error (e.g., "file operation", "network connection")
+ * @param function Function name where error occurred (use __func__)
+ */
+void remmina_utils_handle_error(GError **error, const char *context, const char *function)
+{
+	if (error && *error) {
+		g_warning("Error in %s during %s: %s",
+			  function ? function : "unknown",
+			  context ? context : "operation",
+			  (*error)->message);
+		g_error_free(*error);
+		*error = NULL;
+	}
+}
+
+/**
+ * Standardized error handling for VTE regex operations.
+ * Handles the specific case where JIT compilation is not supported.
+ *
+ * @param error Pointer to GError to handle and free (can be NULL)
+ * @param pattern The regex pattern that failed (for logging)
+ * @param function Function name where error occurred (use __func__)
+ */
+void remmina_utils_handle_vte_regex_error(GError **error, const char *pattern, const char *function)
+{
+	if (error && *error) {
+		if (!g_error_matches(*error, g_file_error_quark(),
+				    -45 /* PCRE2_ERROR_JIT_BADOPTION: JIT not supported */)) {
+			g_warning("VTE regex error in %s for pattern '%s': %s",
+				  function ? function : "unknown",
+				  pattern ? pattern : "(null)",
+				  (*error)->message);
+		} else {
+			REMMINA_DEBUG("VTE JIT not supported for pattern '%s': %s",
+				      pattern ? pattern : "(null)",
+				      (*error)->message);
+		}
+		g_error_free(*error);
+		*error = NULL;
+	}
+}
+
+/**
+ * Standardized error handling for socket operations.
+ * Provides consistent socket error logging with errno details.
+ *
+ * @param error_code errno value from the failed socket operation
+ * @param operation The socket operation that failed (e.g., "socket", "connect", "bind")
+ * @param context Additional context for the error (e.g., socket path, server address)
+ * @param function Function name where error occurred (use __func__)
+ */
+void remmina_utils_handle_socket_error(int error_code, const char *operation, const char *context, const char *function)
+{
+	if (error_code == 0) return;
+
+	g_warning("Socket error in %s during %s operation%s: %s (%d)",
+		  function ? function : "unknown",
+		  operation ? operation : "socket",
+		  context ? g_strdup_printf(" on '%s'", context) : "",
+		  g_strerror(error_code),
+		  error_code);
 }

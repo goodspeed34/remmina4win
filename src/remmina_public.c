@@ -350,12 +350,12 @@ gint remmina_public_open_unix_sock(const char *unixsock)
     strcpy(addr.sun_path, unixsock);
 
     if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) {
-        g_warning("Security: Creating UNIX socket failed: %s", g_strerror(errno));
+        remmina_utils_handle_socket_error(errno, "create", unixsock, __func__);
         return -1;
     }
 
     if (connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
-        g_warning("Security: Connecting to UNIX socket failed: %s", g_strerror(errno));
+        remmina_utils_handle_socket_error(errno, "connect", unixsock, __func__);
         close(fd);
         return -1;
     }

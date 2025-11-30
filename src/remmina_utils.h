@@ -87,4 +87,10 @@ int remmina_decompress_from_memory_to_file(guchar *source, int len, GFile* plugi
 int remmina_compress_from_file_to_file(GFile *source, GFile *dest);
 gboolean remmina_verify_plugin_signature(const guchar *signature, GFile* plugin_file, size_t message_length, size_t signature_length);
 gboolean remmina_execute_plugin_signature_verification(GFile* plugin_file, size_t msg_len, const guchar *sig, size_t sig_len, EVP_PKEY* public_key);
+
+/* Standardized error handling utilities */
+void remmina_utils_handle_error(GError **error, const char *context, const char *function);
+void remmina_utils_handle_vte_regex_error(GError **error, const char *pattern, const char *function);
+void remmina_utils_handle_socket_error(int error_code, const char *operation, const char *context, const char *function);
+
 G_END_DECLS
