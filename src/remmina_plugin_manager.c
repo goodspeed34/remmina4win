@@ -675,7 +675,14 @@ JsonNode *remmina_plugin_manager_plugin_stats_get_all()
 
 gboolean remmina_plugin_manager_loader_supported(const char *filetype) {
 	TRACE_CALL(__func__);
-	return g_str_equal(G_MODULE_SUFFIX, filetype);
+#if defined(G_OS_WIN32)
+	return g_str_equal("dll", filetype);
+#elif defined(G_OS_DARWIN)
+	return g_str_equal("dylib", filetype) || g_str_equal("so", filetype);
+#else
+	/* Linux and other Unix-like systems */
+	return g_str_equal("so", filetype);
+#endif
 }
 
 RemminaPlugin* remmina_plugin_manager_get_plugin(RemminaPluginType type, const gchar *name)

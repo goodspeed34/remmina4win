@@ -48,7 +48,11 @@ static void remmina_rdp_settings_kbd_init(void)
 #if !defined(WITHOUT_FREERDP_3x_DEPRECATED)
 	keyboard_layout = freerdp_keyboard_init(rdp_keyboard_layout);
 #else
-#warning "TODO: freerdp_keyboard_init not implemented!"
+	/* FreeRDP 3.0+ uses automatic keyboard layout detection
+	 * Keyboard layout is now handled internally by freerdp
+	 * We still keep the user preference for reference */
+	REMMINA_PLUGIN_DEBUG("FreeRDP 3.0+: Using automatic keyboard layout detection");
+	keyboard_layout = 0; /* Let FreeRDP auto-detect */
 #endif
 #else
 	rdp_keyboard_remapping_list = g_strdup(

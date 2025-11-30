@@ -60,6 +60,7 @@
 #endif
 #include "remmina_public.h"
 #include "remmina_utils.h"
+#include "remmina_pref_dialog.h"
 #include "remmina/remmina_trace_calls.h"
 
 GtkWidget*
@@ -673,11 +674,9 @@ void remmina_public_send_notification(const gchar *notification_id,
 	if (g_strcmp0 (notification_id, "remmina-security-trust-all-id") == 0) {
 		/* Security fix: Remove verbose debug output from production - security context enabled */
 		priority = G_NOTIFICATION_PRIORITY_HIGH;
-		/** parameter 5 is the tab index for the security tab in the preferences
-		 * TODO: Do not hardcode the parameter
-		 * TODO: Do not hardcode implement DBus interface correctly of this won't work*/
-		g_notification_set_default_action_and_target (n, "app.preferences", "i", 5);
-		g_notification_add_button_with_target (n, _("Change security settings"), "app.preferences", "i", 5);
+		/** Security tab index for the preferences dialog - using constant from remmina_pref_dialog.h */
+		g_notification_set_default_action_and_target (n, "app.preferences", "i", REMMINA_PREF_SECURITY_TAB);
+		g_notification_add_button_with_target (n, _("Change security settings"), "app.preferences", "i", REMMINA_PREF_SECURITY_TAB);
 	}
 #if GLIB_CHECK_VERSION(2, 42, 0)
 	g_notification_set_priority(n, priority);

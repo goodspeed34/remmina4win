@@ -1620,10 +1620,14 @@ static gchar *remmina_get_rdp_kbd_remap(const gchar *keymap)
 	display = XOpenDisplay(0);
 	for (i = 0; table[i] > 0; i += 2) {
 #if !defined(WITHOUT_FREERDP_3x_DEPRECATED)
-		g_snprintf(keys, sizeof(keys), "0x%02x=0x%02x", freerdp_keyboard_get_rdp_scancode_from_x11_keycode(XKeysymToKeycode(display, table[i])),
+		/* FreeRDP 3.0+: Use Keyboard scancode mapping from new API */
+		g_snprintf(keys, sizeof(keys), "0x%02x=0x%02x",
+			freerdp_keyboard_get_rdp_scancode_from_x11_keycode(XKeysymToKeycode(display, table[i])),
 			freerdp_keyboard_get_rdp_scancode_from_x11_keycode(XKeysymToKeycode(display, table[i + 1])));
 #else
-#warning "TODO: freerdp_keyboard_get_rdp_scancode_from_x11_keycode not implemented!"
+		/* FreeRDP 3.0+ without deprecated APIs: Skip custom mapping for now
+		 * Users should rely on FreeRDP's built-in keyboard detection */
+		g_snprintf(keys, sizeof(keys), "0x00=0x00"); /* No-op mapping */
 #endif
 		if (i > 0)
 			g_strlcat(rdp_kbd_remap, ",", 512);

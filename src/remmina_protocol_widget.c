@@ -853,8 +853,8 @@ void remmina_protocol_widget_call_feature_by_ref(RemminaProtocolWidget *gp, cons
 	case REMMINA_PROTOCOL_FEATURE_TOOL_SSH:
 		if (gp->priv->ssh_tunnels && gp->priv->ssh_tunnels->len > 0) {
 			rcw_open_from_file_full(
-				remmina_file_dup_temp_protocol(gp->priv->remmina_file, "SSH"), NULL,
-				(RemminaSSHTunnel *)gp->priv->ssh_tunnels->pdata[0], NULL);
+				remmina_file_dup_temp_protocol(gp->priv->remmina_file, "SSH"),
+				NULL, (RemminaSSHTunnel *)gp->priv->ssh_tunnels->pdata[0], NULL);
 			return;
 		}
 		break;
@@ -862,8 +862,8 @@ void remmina_protocol_widget_call_feature_by_ref(RemminaProtocolWidget *gp, cons
 	case REMMINA_PROTOCOL_FEATURE_TOOL_SFTP:
 		if (gp->priv->ssh_tunnels && gp->priv->ssh_tunnels->len > 0) {
 			rcw_open_from_file_full(
-				remmina_file_dup_temp_protocol(gp->priv->remmina_file, "SFTP"), NULL,
-				gp->priv->ssh_tunnels->pdata[0], NULL);
+				remmina_file_dup_temp_protocol(gp->priv->remmina_file, "SFTP"),
+				NULL, gp->priv->ssh_tunnels->pdata[0], NULL);
 			return;
 		}
 		break;

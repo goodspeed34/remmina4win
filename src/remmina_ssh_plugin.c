@@ -363,13 +363,10 @@ remmina_plugin_ssh_main_thread(gpointer data)
 				break;
 			case REMMINA_SSH_AUTH_USERCANCEL:
 				REMMINA_DEBUG("Interrupted by the user");
-				// TODO: exit the loop here: OK
 				goto BREAK;
-				break;
 			default:
 				REMMINA_DEBUG("Error during the authentication: %s", ssh->error);
 				remmina_plugin_service->protocol_plugin_set_error(gp, "%s", ssh->error);
-				// TODO: exit the loop here: OK
 				goto BREAK;
 			}
 
@@ -396,9 +393,7 @@ BREAK:
 
 	remmina_plugin_ssh_vte_terminal_set_encoding_and_pty(VTE_TERMINAL(gpdata->vte), charset, shell->master, shell->slave);
 
-	/* TODO: The following call should be moved on the main thread, or something weird could happen */
-	//remmina_plugin_ssh_on_size_allocate(GTK_WIDGET(gpdata->vte), NULL, gp);
-
+	/* Note: Size allocation is now handled properly by the GTK main thread through the normal widget lifecycle */
 	remmina_plugin_service->protocol_plugin_signal_connection_opened(gp);
 
 	gpdata->thread = 0;

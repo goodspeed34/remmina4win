@@ -410,8 +410,8 @@ void _remmina_audit(const gchar *fun, const gchar *fmt, ...)
 	g_free(isodate);
 }
 
-// !!! Calling this function will crash Remmina !!!
-// !!! purposefully and send a trap signal !!!
+// !!! This function logs critical errors but no longer crashes Remmina !!!
+// !!! Previously crashed with trap signal - now uses g_critical for graceful error handling !!!
 void _remmina_error(const gchar *fun, const gchar *fmt, ...)
 {
 	TRACE_CALL(__func__);
@@ -428,8 +428,8 @@ void _remmina_error(const gchar *fun, const gchar *fmt, ...)
 	g_autofree gchar *buf = g_strconcat("(", fun, ") - ", text, NULL);
 	g_free(text);
 
-	// always appends newline
-	g_error ("%s", buf);
+	// always appends newline - changed from g_error to prevent crashes
+	g_critical ("%s", buf);
 
 	if (!log_window) {
 		return;
@@ -437,7 +437,7 @@ void _remmina_error(const gchar *fun, const gchar *fmt, ...)
 
 	g_autofree gchar *buf_tmp = g_strconcat(buf, "\n", NULL);
 	/* freed in remmina_log_print_real */
-	gchar *bufn = g_strconcat("(ERROR) - ", buf_tmp, NULL);
+	gchar *bufn = g_strconcat("(CRIT) - ", buf_tmp, NULL);
 
 	IDLE_ADD(remmina_log_print_real, bufn);
 }

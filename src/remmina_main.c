@@ -1121,8 +1121,15 @@ void remmina_main_on_action_connection_connect_multiple(GSimpleAction *action, G
 		
 		if (!gtk_tree_model_get_iter(model, &iter, path)) {
 			GtkWidget *dialog_warning;
-			dialog_warning = gtk_message_dialog_new(remminamain->window, GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK, 
-				_("Failed to load files!"));
+			dialog_warning = gtk_message_dialog_new(remminamain->window, GTK_DIALOG_MODAL,
+				GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
+				_("Failed to load connection profiles!\n\n"
+				"The selected connection files could not be loaded. "
+				"This may happen if:\n"
+				"• Files were corrupted or moved\n"
+				"• Insufficient permissions\n"
+				"• Remmina data directory issues\n\n"
+				"Try refreshing the connection list or check the file permissions."));
 			gtk_dialog_run(GTK_DIALOG(dialog_warning));
 			gtk_widget_destroy(dialog_warning);
 			remmina_main_clear_selection_data();
@@ -1203,8 +1210,15 @@ void remmina_main_on_action_connection_delete_multiple(GSimpleAction *action, GV
 			
 			if (!gtk_tree_model_get_iter(model, &iter, path)) {
 				GtkWidget *dialog_warning;
-				dialog_warning = gtk_message_dialog_new(remminamain->window, GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK, 
-					_("Failed to delete files!"));
+				dialog_warning = gtk_message_dialog_new(remminamain->window, GTK_DIALOG_MODAL,
+					GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
+					_("Failed to delete connection profiles!\n\n"
+					"The selected connections could not be deleted. "
+					"Possible reasons:\n"
+					"• Files are locked by another process\n"
+					"• Insufficient file system permissions\n"
+					"• Connection files are read-only\n\n"
+					"Check file permissions or try restarting Remmina."));
 				gtk_dialog_run(GTK_DIALOG(dialog_warning));
 				gtk_widget_destroy(dialog_warning);
 				gtk_widget_destroy(dialog);
@@ -1691,6 +1705,13 @@ void remmina_main_on_accel_search_toggle(RemminaMain *remminamain)
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(remminamain->search_toggle), TRUE);
 }
 
+
+void remmina_main_on_accel_application_quit(void)
+{
+	TRACE_CALL(__func__);
+	remmina_main_on_action_application_quit(NULL, NULL, NULL);
+}
+
 void remmina_main_on_action_expand(GSimpleAction *action, GVariant *param, gpointer data)
 {
 	TRACE_CALL(__func__);
@@ -1978,8 +1999,7 @@ GtkWidget *remmina_main_new(void)
 	accel_group = gtk_accel_group_new();
 	gtk_window_add_accel_group(remminamain->window, accel_group);
 	gtk_accel_group_connect(accel_group, GDK_KEY_Q, GDK_CONTROL_MASK, 0,
-				g_cclosure_new_swap(G_CALLBACK(remmina_main_on_action_application_quit), NULL, NULL));
-	// TODO: This crash remmina because the function doesn't receive the parameter we expect
+				g_cclosure_new_swap(G_CALLBACK(remmina_main_on_accel_application_quit), NULL, NULL));
 	gtk_accel_group_connect(accel_group, GDK_KEY_P, GDK_CONTROL_MASK, 0,
 				g_cclosure_new_swap(G_CALLBACK(remmina_main_on_accel_application_preferences), NULL, NULL));
 	gtk_accel_group_connect(accel_group, GDK_KEY_F, GDK_CONTROL_MASK, 0,
@@ -2025,8 +2045,17 @@ void remmina_main_show_warning_dialog(const gchar *message) {
     GtkWidget *dialog;
 
     if (remminamain->window) {
-        dialog = gtk_message_dialog_new(remminamain->window, GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_CLOSE,
-                                        message, g_get_application_name());
+        dialog = gtk_message_dialog_new(remminamain->window, GTK_DIALOG_MODAL,
+            GTK_MESSAGE_WARNING, GTK_BUTTONS_CLOSE,
+            _("Remmina Warning\n\n%s"), message);
+
+        /* Add secondary text for better context */
+        gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),
+            _("If this problem persists, check:\n"
+            "• Remmina log files for detailed errors\n"
+            "• System resources and permissions\n"
+            "• Network connectivity for remote connections"));
+
         gtk_dialog_run(GTK_DIALOG(dialog));
         gtk_widget_destroy(dialog);
     }

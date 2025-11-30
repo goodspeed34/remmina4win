@@ -194,7 +194,9 @@ G_MODULE_EXPORT gboolean remmina_plugin_entry(RemminaPluginService *service)
 	TRACE_CALL(__func__);
 	python_wrapper_set_service(service);
 
-	python_wrapper_module_init();
+	if (!python_wrapper_module_init()) {
+		return FALSE;
+	}
 	Py_InitializeEx(0);
 
 	gchar* plugin_dir;
