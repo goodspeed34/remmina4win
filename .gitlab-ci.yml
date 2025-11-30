@@ -13,7 +13,7 @@ variables:
   DEB_PPA: ppa:remmina-ppa-team/remmina-next
   FREERDP_DAILY_PPA: ppa:remmina-ppa-team/remmina-next-daily
   DOCKER_IMAGE: ubuntu:latest
-  CMAKE_BUILD_OPTIONS: "-DCMAKE_BUILD_TYPE=Release -DWITH_APPINDICATOR=on -DWITH_FREERDP3=OFF"
+  CMAKE_BUILD_OPTIONS: "-DCMAKE_BUILD_TYPE=Release -DWITH_APPINDICATOR=on -DWITH_FREERDP3=ON"
   FLATPAK_ARCH: x86_64
 cache: &global_cache
   key: ${CI_JOB_NAME}
@@ -49,6 +49,7 @@ flatpak:test:
   - apt-get update -qq
   - apt-get install -y -qq flatpak-builder flatpak build-essential git-core
   - flatpak --user remote-add --if-not-exists flathub $FLATHUB_REPO
+  - flatpak --user update flathub --assumeyes
   - git config --global protocol.file.allow always
   script:
   - "/bin/sh -xe ./flatpak/flatpak-build.sh"
