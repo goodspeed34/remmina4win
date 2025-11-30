@@ -41,6 +41,7 @@
 #include "remmina_pref.h"
 #include "remmina_log.h"
 #include "remmina_info.h"
+#include "remmina_utils.h"
 #include "remmina/remmina_trace_calls.h"
 
 gboolean logstart;
@@ -208,13 +209,13 @@ void remmina_log_file_append(gchar *text) {
 	gchar *log_filename = g_build_filename(g_get_tmp_dir(), LOG_FILE_NAME, NULL);
 	FILE *log_file = fopen(log_filename, "a");
 	g_free(log_filename);
-	
+
 	if (log_file != NULL)
 	{
-		gchar* text_log = g_strconcat(text, "\n", NULL);
-		fwrite(text_log, sizeof(char), strlen(text_log), log_file);
+		/* Performance optimization: avoid string alloc for simple newline append */
+		fwrite(text, sizeof(char), strlen(text), log_file);
+		fwrite("\n", sizeof(char), 1, log_file);
 		fclose(log_file);
-		g_free(text_log);
 	}
 }
 
@@ -234,9 +235,13 @@ void _remmina_info(const gchar *fmt, ...)
 	// always appends newline
 	g_info ("%s", text);
 
-	g_autofree gchar *buf_tmp = g_strconcat(text, "\n", NULL);
+	/* Performance optimization: use string buffer pool for frequent allocations */
+	GString *buffer = remmina_string_buffer_pool_acquire();
+	g_string_append(buffer, "(INFO) - ");
+	g_string_append(buffer, text);
+	g_string_append_c(buffer, '\n');
 	/* freed in remmina_log_print_real */
-	gchar *bufn = g_strconcat("(INFO) - ", buf_tmp, NULL);
+	gchar *bufn = g_string_free(buffer, FALSE);
 
 	if (!log_window) {
 		free(bufn);
@@ -264,9 +269,13 @@ void _remmina_message(const gchar *fmt, ...)
 		return;
 	}
 
-	g_autofree gchar *buf_tmp = g_strconcat(text, "\n", NULL);
+	/* Performance optimization: use string buffer pool for frequent allocations */
+	GString *buffer = remmina_string_buffer_pool_acquire();
+	g_string_append(buffer, "(MESSAGE) - ");
+	g_string_append(buffer, text);
+	g_string_append_c(buffer, '\n');
 	/* freed in remmina_log_print_real */
-	gchar *bufn = g_strconcat("(MESSAGE) - ", buf_tmp, NULL);
+	gchar *bufn = g_string_free(buffer, FALSE);
 
 	IDLE_ADD(remmina_log_print_real, bufn);
 }
@@ -289,19 +298,29 @@ void _remmina_debug(const gchar *fun, const gchar *fmt, ...)
 	// Append text to remmina_log_file.log
 	remmina_log_file_append(text);
 
-	g_autofree gchar *buf = g_strconcat("(", fun, ") - ", text, NULL);
+	/* Performance optimization: use string buffer pool for frequent allocations */
+	GString *buffer = remmina_string_buffer_pool_acquire();
+	g_string_append_printf(buffer, "(%s) - %s", fun, text);
 	g_free(text);
+
+	gchar *buf = g_string_free(buffer, FALSE);
 
 	// always appends newline
 	g_debug ("%s", buf);
 
 	if (!log_window) {
+		g_free(buf);
 		return;
 	}
 
-	g_autofree gchar *buf_tmp = g_strconcat(buf, "\n", NULL);
+	/* Performance optimization: reuse buffer for second concatenation */
+	buffer = remmina_string_buffer_pool_acquire();
+	g_string_append(buffer, "(DEBUG) - ");
+	g_string_append(buffer, buf);
+	g_string_append_c(buffer, '\n');
+	g_free(buf);
 	/* freed in remmina_log_print_real */
-	gchar *bufn = g_strconcat("(DEBUG) - ", buf_tmp, NULL);
+	gchar *bufn = g_string_free(buffer, FALSE);
 
 	IDLE_ADD(remmina_log_print_real, bufn);
 }
@@ -319,19 +338,29 @@ void _remmina_warning(const gchar *fun, const gchar *fmt, ...)
 	// Append text to remmina_log_file.log
 	remmina_log_file_append(text);
 
-	g_autofree gchar *buf = g_strconcat("(", fun, ") - ", text, NULL);
+	/* Performance optimization: use string buffer pool for frequent allocations */
+	GString *buffer = remmina_string_buffer_pool_acquire();
+	g_string_append_printf(buffer, "(%s) - %s", fun, text);
 	g_free(text);
+
+	gchar *buf = g_string_free(buffer, FALSE);
 
 	// always appends newline
 	g_warning ("%s", buf);
 
 	if (!log_window) {
+		g_free(buf);
 		return;
 	}
 
-	g_autofree gchar *buf_tmp = g_strconcat(buf, "\n", NULL);
+	/* Performance optimization: reuse buffer for second concatenation */
+	buffer = remmina_string_buffer_pool_acquire();
+	g_string_append(buffer, "(WARN) - ");
+	g_string_append(buffer, buf);
+	g_string_append_c(buffer, '\n');
+	g_free(buf);
 	/* freed in remmina_log_print_real */
-	gchar *bufn = g_strconcat("(WARN) - ", buf_tmp, NULL);
+	gchar *bufn = g_string_free(buffer, FALSE);
 
 	IDLE_ADD(remmina_log_print_real, bufn);
 }

@@ -67,8 +67,12 @@
 #include "remmina_external_tools.h"
 #include "remmina_unlock.h"
 #include "remmina/remmina_trace_calls.h"
+#include "remmina_utils.h"
 
 static RemminaMain *remminamain;
+
+/* Performance optimization: GtkTreeIter object pool for frequent allocation */
+static RemminaObjectPool *gtk_tree_iter_pool = NULL;
 
 #define RM_GET_OBJECT(object_name) gtk_builder_get_object(remminamain->builder, object_name)
 
@@ -397,6 +401,39 @@ static void remmina_main_load_file_list_callback(RemminaFile *remminafile, gpoin
 	g_free(datetime);
 }
 
+/*
+ * Performance optimization helper functions for GtkTreeIter object pooling
+ */
+static void remmina_main_iter_pool_init(void)
+{
+	if (!gtk_tree_iter_pool) {
+		gtk_tree_iter_pool = remmina_object_pool_new(sizeof(GtkTreeIter), 50);
+	}
+}
+
+static GtkTreeIter *remmina_main_iter_acquire(void)
+{
+	remmina_main_iter_pool_init();
+	return (GtkTreeIter *)remmina_object_pool_acquire(gtk_tree_iter_pool);
+}
+
+static void remmina_main_iter_release(GtkTreeIter *iter)
+{
+	if (iter && gtk_tree_iter_pool) {
+		remmina_object_pool_release(gtk_tree_iter_pool, iter);
+	} else if (iter) {
+		g_free(iter);
+	}
+}
+
+static void remmina_main_iter_pool_cleanup(void)
+{
+	if (gtk_tree_iter_pool) {
+		remmina_object_pool_destroy(gtk_tree_iter_pool);
+		gtk_tree_iter_pool = NULL;
+	}
+}
+
 static gboolean remmina_main_load_file_tree_traverse(GNode *node, GtkTreeStore *store, GtkTreeIter *parent)
 {
 	TRACE_CALL(__func__);
@@ -407,7 +444,7 @@ static gboolean remmina_main_load_file_tree_traverse(GNode *node, GtkTreeStore *
 	iter = NULL;
 	if (node->data) {
 		data = (RemminaGroupData *)node->data;
-		iter = g_new0(GtkTreeIter, 1);
+		iter = remmina_main_iter_acquire();
 		gtk_tree_store_append(store, iter, parent);
 		gtk_tree_store_set(store, iter,
 				   PROTOCOL_COLUMN, "folder-symbolic",
@@ -420,7 +457,7 @@ static gboolean remmina_main_load_file_tree_traverse(GNode *node, GtkTreeStore *
 	}
 	for (child = g_node_first_child(node); child; child = g_node_next_sibling(child))
 		remmina_main_load_file_tree_traverse(child, store, iter);
-	g_free(iter);
+	remmina_main_iter_release(iter);
 	return FALSE;
 }
 

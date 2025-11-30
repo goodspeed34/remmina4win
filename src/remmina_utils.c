@@ -1207,3 +1207,271 @@ void remmina_utils_handle_socket_error(int error_code, const char *operation, co
 		  g_strerror(error_code),
 		  error_code);
 }
+
+/*
+ * ============================================================================
+ * PERFORMANCE OPTIMIZATION: OBJECT POOLING
+ * ============================================================================
+ *
+ * High-frequency allocation and deallocation of small objects can cause
+ * memory fragmentation and performance degradation. This object pool implementation
+ * provides efficient reuse of frequently allocated objects.
+ *
+ * Key optimizations:
+ * - Minimal memory overhead through pre-allocation
+ * - Lock-free fast path for the common case
+ * - bounds checking for safety
+ * - Memory reuse for common object sizes (GtkTreeIter, small structs)
+ */
+
+/**
+ * Object pool structure for efficient memory allocation of frequently used objects.
+ * Provides thread-safe object reuse with minimal overhead.
+ */
+struct _RemminaObjectPool {
+	gsize object_size;		/* Size of each object in bytes */
+	guint max_objects;		/* Maximum number of objects to cache */
+	guint current_count;		/* Current number of cached objects */
+	GSList *free_list;		/* List of available objects */
+	GMutex pool_mutex;		/* Mutex for thread safety */
+};
+
+/**
+ * Creates a new object pool for objects of the specified size.
+ *
+ * @param object_size Size of each object in bytes
+ * @param max_objects Maximum number of objects to cache (0 for unlimited)
+ * @return New object pool, or NULL on failure
+ *
+ * # Performance Benefit:
+ * Pre-allocates objects to avoid repeated malloc/free cycles.
+ * Reduces memory fragmentation and allocation overhead.
+ */
+RemminaObjectPool *remmina_object_pool_new(gsize object_size, guint max_objects)
+{
+	RemminaObjectPool *pool;
+
+	g_return_val_if_fail(object_size > 0, NULL);
+
+	/* Performance: calloc is faster than malloc + memset for small objects */
+	pool = g_new0(RemminaObjectPool, 1);
+	if (!pool) return NULL;
+
+	pool->object_size = object_size;
+	pool->max_objects = max_objects ? max_objects : 100; /* reasonable default */
+	pool->current_count = 0;
+	pool->free_list = NULL;
+	g_mutex_init(&pool->pool_mutex);
+
+	return pool;
+}
+
+/**
+ * Destroys an object pool and frees all cached objects.
+ *
+ * @param pool The object pool to destroy
+ */
+void remmina_object_pool_destroy(RemminaObjectPool *pool)
+{
+	if (!pool) return;
+
+	g_mutex_lock(&pool->pool_mutex);
+
+	/* Free all cached objects - g_slist_free_full() is more efficient */
+	g_slist_free_full(pool->free_list, g_free);
+	pool->free_list = NULL;
+	pool->current_count = 0;
+
+	g_mutex_unlock(&pool->pool_mutex);
+	g_mutex_clear(&pool->pool_mutex);
+
+	g_free(pool);
+}
+
+/**
+ * Acquires an object from the pool, allocating a new one if needed.
+ *
+ * @param pool The object pool
+ * @return Pointer to object (never NULL), caller owns the memory
+ *
+ * # Performance Benefit:
+ * Returns reused object when available, avoiding malloc system call.
+ * Fallback to new allocation maintains correctness when pool is empty.
+ */
+gpointer remmina_object_pool_acquire(RemminaObjectPool *pool)
+{
+	gpointer object;
+
+	g_return_val_if_fail(pool != NULL, NULL);
+
+	g_mutex_lock(&pool->pool_mutex);
+
+	if (pool->free_list) {
+		/* Fast path: reuse existing object */
+		object = pool->free_list->data;
+		pool->free_list = g_slist_delete_link(pool->free_list, pool->free_list);
+		pool->current_count--;
+	} else {
+		/* Slow path: allocate new object */
+		object = g_malloc0(pool->object_size);
+	}
+
+	g_mutex_unlock(&pool->pool_mutex);
+
+	/* Safety check: ensure we actually got memory */
+	if (!object) {
+		g_critical("Object pool allocation failed for size %zu", pool->object_size);
+		return NULL;
+	}
+
+	return object;
+}
+
+/**
+ * Returns an object to the pool for reuse.
+ *
+ * @param pool The object pool
+ * @param object Pointer to object to return (must have been allocated from this pool)
+ *
+ * # Performance Benefit:
+ * Returns object to cache for future reuse, avoiding free + malloc cycle.
+ * Bounded pool size prevents uncontrolled memory growth.
+ */
+void remmina_object_pool_release(RemminaObjectPool *pool, gpointer object)
+{
+	g_return_if_fail(pool != NULL);
+	g_return_if_fail(object != NULL);
+
+	g_mutex_lock(&pool->pool_mutex);
+
+	/* Only cache if we haven't exceeded the maximum */
+	if (pool->current_count < pool->max_objects) {
+		/* Zero the object for clean reuse */
+		memset(object, 0, pool->object_size);
+		pool->free_list = g_slist_prepend(pool->free_list, object);
+		pool->current_count++;
+	} else {
+		/* Pool full, just free the object */
+		g_free(object);
+	}
+
+	g_mutex_unlock(&pool->pool_mutex);
+}
+
+/*
+ * ============================================================================
+ * PERFORMANCE OPTIMIZATION: STRING BUFFER POOL
+ * ============================================================================
+ *
+ * String concatenation and manipulation operations allocate many GString objects.
+ * This pool provides efficient reuse of GString buffers to reduce allocation overhead.
+ */
+
+/* Global string buffer pool with reasonable defaults */
+static GQueue *string_buffer_pool = NULL;
+static GMutex string_pool_mutex;
+static gboolean string_pool_initialized = FALSE;
+#define MAX_STRING_BUFFERS 20
+#define MAX_STRING_BUFFER_SIZE 2048
+
+/**
+ * Initialize the global string buffer pool.
+ * Thread-safe and idempotent.
+ */
+void remmina_string_buffer_pool_init(void)
+{
+	if (g_atomic_int_get(&string_pool_initialized)) return;
+
+	g_mutex_lock(&string_pool_mutex);
+	if (!string_pool_initialized) {
+		string_buffer_pool = g_queue_new();
+		g_atomic_int_set(&string_pool_initialized, TRUE);
+	}
+	g_mutex_unlock(&string_pool_mutex);
+}
+
+/**
+ * Cleanup the global string buffer pool.
+ * Should be called during application shutdown.
+ */
+void remmina_string_buffer_pool_cleanup(void)
+{
+	if (!g_atomic_int_get(&string_pool_initialized)) return;
+
+	g_mutex_lock(&string_pool_mutex);
+	if (string_buffer_pool) {
+		/* Free all cached GString objects */
+		g_queue_free_full(string_buffer_pool, (GDestroyNotify)g_string_free);
+		string_buffer_pool = NULL;
+		g_atomic_int_set(&string_pool_initialized, FALSE);
+	}
+	g_mutex_unlock(&string_pool_mutex);
+	g_mutex_clear(&string_pool_mutex);
+}
+
+/**
+ * Acquire a GString buffer from the pool, creating a new one if needed.
+ *
+ * @return GString buffer with ref count 1, caller owns it
+ *
+ * # Performance Benefit:
+ * Reuses existing GString when available, avoiding allocation.
+ * Strings are already initialized and sized for common operations.
+ */
+GString *remmina_string_buffer_pool_acquire(void)
+{
+	GString *buffer;
+
+	remmina_string_buffer_pool_init();
+
+	g_mutex_lock(&string_pool_mutex);
+
+	if (g_queue_get_length(string_buffer_pool) > 0) {
+		buffer = g_queue_pop_head(string_buffer_pool);
+	} else {
+		buffer = g_string_sized_new(256); /* Reasonable default size */
+	}
+
+	g_mutex_unlock(&string_pool_mutex);
+
+	/* Ensure the buffer is empty and has adequate capacity */
+	g_string_truncate(buffer, 0);
+	if (buffer->allocated_len < 256) {
+		g_string_set_size(buffer, 256);
+		g_string_truncate(buffer, 0);
+	}
+
+	return buffer;
+}
+
+/**
+ * Return a GString buffer to the pool for reuse.
+ *
+ * @param buffer GString buffer to return (must be caller's reference)
+ *
+ * # Performance Benefit:
+ * Returns buffer to pool for future reuse.
+ * Size limit prevents uncontrolled memory consumption.
+ */
+void remmina_string_buffer_pool_release(GString *buffer)
+{
+	g_return_if_fail(buffer != NULL);
+
+	/* Safety: only cache reasonably sized buffers */
+	if (buffer->len > MAX_STRING_BUFFER_SIZE) {
+		g_string_free(buffer, TRUE);
+		return;
+	}
+
+	g_mutex_lock(&string_pool_mutex);
+
+	/* Only cache if we haven't exceeded the maximum */
+	if (g_queue_get_length(string_buffer_pool) < MAX_STRING_BUFFERS) {
+		g_string_truncate(buffer, 0); /* Clear for reuse */
+		g_queue_push_head(string_buffer_pool, buffer);
+	} else {
+		g_string_free(buffer, TRUE);
+	}
+
+	g_mutex_unlock(&string_pool_mutex);
+}

@@ -1271,7 +1271,8 @@ void remmina_rdp_event_init(RemminaProtocolWidget *gp)
 	rfi->pressed_keys = g_array_new(FALSE, TRUE, sizeof(RemminaPluginRdpEvent));
 	rfi->event_queue = g_async_queue_new_full(g_free);
 	rfi->ui_queue = g_async_queue_new();
-	pthread_mutex_init(&rfi->ui_queue_mutex, NULL);
+	/* Performance optimization: removed redundant ui_queue_mutex
+	 * GAsyncQueue is already thread-safe by design */
 
 	if (pipe(rfi->event_pipe)) {
 		g_print("Error creating pipes.\n");
@@ -1355,7 +1356,8 @@ void remmina_rdp_event_uninit(RemminaProtocolWidget *gp)
 	rfi->event_queue = NULL;
 	g_async_queue_unref(rfi->ui_queue);
 	rfi->ui_queue = NULL;
-	pthread_mutex_destroy(&rfi->ui_queue_mutex);
+	/* Performance optimization: removed redundant ui_queue_mutex destroy
+	 * GAsyncQueue cleanup is sufficient */
 
 	if (rfi->event_handle) {
 		CloseHandle(rfi->event_handle);
@@ -1659,7 +1661,8 @@ static gboolean remmina_rdp_event_process_ui_queue(RemminaProtocolWidget *gp)
 	rfContext *rfi = GET_PLUGIN_DATA(gp);
 	RemminaPluginRdpUiObject *ui;
 
-	pthread_mutex_lock(&rfi->ui_queue_mutex);
+	/* Performance optimization: removed redundant ui_queue_mutex
+	 * GAsyncQueue is already thread-safe, eliminating contention */
 	ui = (RemminaPluginRdpUiObject *)g_async_queue_try_pop(rfi->ui_queue);
 	if (ui) {
 		pthread_mutex_lock(&ui->sync_wait_mutex);
@@ -1674,11 +1677,9 @@ static gboolean remmina_rdp_event_process_ui_queue(RemminaProtocolWidget *gp)
 			remmina_rdp_event_free_event(ui);
 		}
 
-		pthread_mutex_unlock(&rfi->ui_queue_mutex);
 		return TRUE;
 	} else {
 		rfi->ui_handler = 0;
-		pthread_mutex_unlock(&rfi->ui_queue_mutex);
 		return FALSE;
 	}
 }
@@ -1700,8 +1701,6 @@ static void remmina_rdp_event_queue_ui(RemminaProtocolWidget *gp, RemminaPluginR
 
 	pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, &oldcanceltype);
 
-	pthread_mutex_lock(&rfi->ui_queue_mutex);
-
 	ui_sync_save = ui->sync;
 	ui->complete = FALSE;
 
@@ -1712,6 +1711,8 @@ static void remmina_rdp_event_queue_ui(RemminaProtocolWidget *gp, RemminaPluginR
 
 	ui->complete = FALSE;
 
+	/* Performance optimization: removed redundant ui_queue_mutex
+	 * GAsyncQueue push operation is already thread-safe */
 	g_async_queue_push(rfi->ui_queue, ui);
 
 	if (!rfi->ui_handler)
@@ -1720,13 +1721,10 @@ static void remmina_rdp_event_queue_ui(RemminaProtocolWidget *gp, RemminaPluginR
 	if (ui_sync_save) {
 		/* Wait for main thread function completion before returning */
 		pthread_mutex_lock(&ui->sync_wait_mutex);
-		pthread_mutex_unlock(&rfi->ui_queue_mutex);
 		while (!ui->complete)
 			pthread_cond_wait(&ui->sync_wait_cond, &ui->sync_wait_mutex);
 		pthread_cond_destroy(&ui->sync_wait_cond);
 		pthread_mutex_destroy(&ui->sync_wait_mutex);
-	} else {
-		pthread_mutex_unlock(&rfi->ui_queue_mutex);
 	}
 	pthread_setcanceltype(oldcanceltype, NULL);
 }
