@@ -1,4 +1,4 @@
-## v1.4.42
+## v1.4.42 Beta 3
 [full changelog](https://gitlab.com/Remmina/Remmina/compare/v1.4.41...v1.4.42)
 
 * Add OS-aware RDP session detection for Linux vs Windows hosts [!MR-TBD] *@jeffersonnunn*
