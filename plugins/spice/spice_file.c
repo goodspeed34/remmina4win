@@ -212,7 +212,7 @@ gboolean remmina_spice_file_export_channel(RemminaFile *remminafile, FILE *fp)
             fprintf(fp, "host=%s\r\n", cs);
         }
         else {
-            host = strtok(cs, ":");
+            host = strtok(g_strdup(cs), ":");
             port = strtok(NULL, ":");
             if (port){
                 fprintf(fp, "host=%s\r\n", host);

@@ -2073,7 +2073,55 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 	freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardFunctionKey, 12); /* F12 */
 #endif
 
-	if (remmina_plugin_service->file_get_int(remminafile, "console", FALSE))
+	/* OS-aware console session handling */
+	gboolean use_console_session = FALSE;
+	const gchar *server_hostname = remmina_plugin_service->file_get_string(remminafile, "server");
+
+	/* Respect user's explicit console setting */
+	if (remmina_plugin_service->file_get_int(remminafile, "console", FALSE)) {
+		use_console_session = TRUE;
+	} else {
+		/* Auto-detect OS-specific behavior */
+		if (server_hostname && (g_str_has_suffix(server_hostname, ".local") ||
+			g_strstr_len(server_hostname, -1, "linux") ||
+			g_strstr_len(server_hostname, -1, "ubuntu") ||
+			g_strstr_len(server_hostname, -1, "debian") ||
+			g_strstr_len(server_hostname, -1, "fedora") ||
+			g_strstr_len(server_hostname, -1, "centos") ||
+			g_strstr_len(server_hostname, -1, "rhel") ||
+			g_strstr_len(server_hostname, -1, "arch") ||
+			g_strstr_len(server_hostname, -1, "opensuse") ||
+			g_strstr_len(server_hostname, -1, "suse") ||
+			g_strstr_len(server_hostname, -1, "mint") ||
+			g_strstr_len(server_hostname, -1, "kali") ||
+			g_strstr_len(server_hostname, -1, "almalinux") ||
+			g_strstr_len(server_hostname, -1, "rocky") ||
+			g_strstr_len(server_hostname, -1, "mageia") ||
+			g_strstr_len(server_hostname, -1, "slackware") ||
+			g_strstr_len(server_hostname, -1, "gentoo") ||
+			g_strstr_len(server_hostname, -1, "manjaro") ||
+			g_strstr_len(server_hostname, -1, "elementary") ||
+			g_strstr_len(server_hostname, -1, "zorin") ||
+			g_strstr_len(server_hostname, -1, "pop") ||
+			g_strstr_len(server_hostname, -1, "deepin") ||
+			g_strstr_len(server_hostname, -1, "lxde") ||
+			g_strstr_len(server_hostname, -1, "xfce") ||
+			g_strstr_len(server_hostname, -1, "gnome") ||
+			g_strstr_len(server_hostname, -1, "kde") ||
+			g_strstr_len(server_hostname, -1, "raspbian") ||
+			g_strstr_len(server_hostname, -1, "raspberrypi") ||
+			g_strstr_len(server_hostname, -1, "xubuntu") ||
+			g_strstr_len(server_hostname, -1, "lubuntu") ||
+			g_strstr_len(server_hostname, -1, "kubuntu"))) {
+			/* Likely Linux RDP server (xrdp) - prefer new session for desktop console */
+			use_console_session = FALSE;
+		} else {
+			/* Default to existing session (console) for Windows and unknown systems */
+			use_console_session = TRUE;
+		}
+	}
+
+	if (use_console_session)
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_ConsoleSession, TRUE);
 
 	if (remmina_plugin_service->file_get_int(remminafile, "restricted-admin", FALSE)) {
