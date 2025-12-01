@@ -48,7 +48,20 @@ For macOS users, a custom build with native integrations is available:
 **Requirements:**
 - macOS 10.15+
 - Xcode Command Line Tools
-- Homebrew (for dependencies)
+- Homebrew (for dependency installation)
+
+The build script automatically installs required dependencies:
+```bash
+# Dependencies installed automatically by build-macos.sh:
+brew install json-glib libsecret pillow  # PIL/Pillow for icon generation
+```
+
+**Manual dependency installation** (if needed):
+```bash
+# If the script fails to install dependencies, run:
+brew install json-glib libsecret
+python3 -m pip install pillow --user
+```
 
 ### Configuration
 

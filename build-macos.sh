@@ -11,6 +11,26 @@ PACKAGE_NAME="Remmina"
 
 echo "🍎 Building Remmina for macOS with Native Features"
 
+# Install required dependencies
+echo "📦 Installing required dependencies..."
+if ! command -v brew &> /dev/null; then
+    echo "❌ Homebrew not found. Please install Homebrew first."
+    exit 1
+fi
+
+# Install system dependencies
+echo "🔧 Installing system dependencies..."
+brew install json-glib libsecret pillow &> /dev/null || {
+    echo "📥 Installing PIL via pip if brew install failed..."
+    python3 -m pip install pillow --user --quiet
+}
+
+# Verify PIL is available
+if ! python3 -c "from PIL import Image" &> /dev/null; then
+    echo "❌ PIL (Pillow) not available. Please install with: brew install pillow or pip3 install pillow"
+    exit 1
+fi
+
 # Clean existing build
 if [ -d "$BUILD_DIR" ]; then
     echo "🧹 Cleaning existing build..."
