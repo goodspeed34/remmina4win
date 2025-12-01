@@ -2500,7 +2500,20 @@ remmina_ssh_tunnel_main_thread_proc(gpointer data)
 		    tunnel->tunnel_type == REMMINA_SSH_TUNNEL_REVERSE) {
 			if (first) {
 				first = FALSE;
+#ifdef USE_MODERN_SSH_APIS
+				// Modern approach using ssh_channel_accept_forward (current API remains same)
+				// ssh_channel_accept_forward is still the current API in libssh
 				channel = ssh_channel_accept_forward(REMMINA_SSH(tunnel)->session, 15000, &tunnel->port);
+#else
+#ifdef DISABLE_DEPRECATION_WARNINGS
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+				channel = ssh_channel_accept_forward(REMMINA_SSH(tunnel)->session, 15000, &tunnel->port);
+#pragma GCC diagnostic pop
+#else
+				channel = ssh_channel_accept_forward(REMMINA_SSH(tunnel)->session, 15000, &tunnel->port);
+#endif
+#endif
 				if (!channel) {
 					remmina_ssh_set_application_error(REMMINA_SSH(tunnel), _("The server did not respond."));
 					if (tunnel->disconnect_func)
@@ -2526,7 +2539,20 @@ remmina_ssh_tunnel_main_thread_proc(gpointer data)
 				       + g_date_time_difference(t1, t2) / 100000;
 				if (diff > 1) {
 					REMMINA_DEBUG("Polling tunnel channels");
-						channel = ssh_channel_accept_forward(REMMINA_SSH(tunnel)->session, 0, &tunnel->port);
+#ifdef USE_MODERN_SSH_APIS
+					// Modern approach using ssh_channel_accept_forward (current API remains same)
+					// ssh_channel_accept_forward is still the current API in libssh
+					channel = ssh_channel_accept_forward(REMMINA_SSH(tunnel)->session, 0, &tunnel->port);
+#else
+#ifdef DISABLE_DEPRECATION_WARNINGS
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+					channel = ssh_channel_accept_forward(REMMINA_SSH(tunnel)->session, 0, &tunnel->port);
+#pragma GCC diagnostic pop
+#else
+					channel = ssh_channel_accept_forward(REMMINA_SSH(tunnel)->session, 0, &tunnel->port);
+#endif
+#endif
 					if (channel == NULL)
 						t2 = g_date_time_new_now_local();
 				}

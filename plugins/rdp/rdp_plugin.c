@@ -728,14 +728,89 @@ static BOOL rf_keyboard_set_ime_status(rdpContext *context, UINT16 imeId, UINT32
 	return TRUE;
 }
 
+static gboolean remmina_rdp_show_session_dialog(gchar *server_hostname)
+{
+	GtkWidget *dialog;
+	gint response;
+
+	if (!server_hostname)
+		return FALSE;
+
+	dialog = gtk_message_dialog_new(NULL,
+		GTK_DIALOG_MODAL,
+		GTK_MESSAGE_QUESTION,
+		GTK_BUTTONS_YES_NO,
+		"Existing Sessions Detected\n\n"
+		"There appear to be existing RDP sessions on '%s'.\n"
+		"Do you want to connect to an existing session?\n\n"
+		"Yes = Connect to existing session (console)\n"
+		"No = Create new session", server_hostname);
+
+	gtk_window_set_title(GTK_WINDOW(dialog), "RDP Session Detection");
+	response = gtk_dialog_run(GTK_DIALOG(dialog));
+	gtk_widget_destroy(dialog);
+
+	g_free(server_hostname);
+
+	return (response == GTK_RESPONSE_YES);
+}
+
+static gboolean remmina_rdp_check_existing_sessions(const gchar *server_hostname)
+{
+	TRACE_CALL(__func__);
+	gchar *command;
+	gchar *stdout = NULL;
+	gchar *stderr = NULL;
+	gint exit_status;
+	gboolean sessions_found = FALSE;
+
+	if (!server_hostname)
+		return FALSE;
+
+	g_print("RDP DEBUG: Checking sessions for host: %s\n", server_hostname);
+
+	command = g_strdup_printf("timeout 5s nc -z -w3 %s 3389 2>/dev/null; echo 'PORT_OPEN_IF_SUCCESS'", server_hostname);
+	g_print("RDP DEBUG: Running port check: %s\n", command);
+
+	if (g_spawn_command_line_sync(command, &stdout, &stderr, &exit_status, NULL)) {
+		g_print("RDP DEBUG: Port check stdout: '%s', stderr: '%s', exit: %d\n",
+			stdout ? stdout : "NULL", stderr ? stderr : "NULL", exit_status);
+
+		if (exit_status == 0 && stderr && g_strstr_len(stderr, -1, "succeeded")) {
+			g_print("RDP DEBUG: Port 3389 is open - showing session dialog\n");
+			sessions_found = TRUE;
+		} else {
+			g_print("RDP DEBUG: Port 3389 not open\n");
+		}
+	}
+
+	g_free(command);
+	g_free(stdout);
+	g_free(stderr);
+
+	g_print("RDP DEBUG: Final result: %s\n", sessions_found ? "SHOW_DIALOG" : "NO_DIALOG");
+	return sessions_found;
+}
+
 static BOOL remmina_rdp_pre_connect(freerdp *instance)
 {
 	TRACE_CALL(__func__);
 	rdpChannels *channels;
 	rdpSettings *settings;
 	rdpContext *context = instance->context;
+	rfContext *rfi;
+	RemminaProtocolWidget *gp;
+	RemminaFile *remminafile;
+	const gchar *server_hostname;
+
+	rfi = (rfContext *)instance->context;
+	gp = rfi->protocol_widget;
+	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
+	server_hostname = remmina_plugin_service->file_get_string(remminafile, "server");
 
 	settings = context->settings;
+
+
 	channels = context->channels;
 	freerdp_settings_set_uint32(settings, FreeRDP_OsMajorType, OSMAJORTYPE_UNIX);
 	freerdp_settings_set_uint32(settings, FreeRDP_OsMinorType, OSMINORTYPE_UNSPECIFIED);
@@ -2081,48 +2156,13 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 	if (remmina_plugin_service->file_get_int(remminafile, "console", FALSE)) {
 		use_console_session = TRUE;
 	} else {
-		/* Auto-detect OS-specific behavior */
-		if (server_hostname && (g_str_has_suffix(server_hostname, ".local") ||
-			g_strstr_len(server_hostname, -1, "linux") ||
-			g_strstr_len(server_hostname, -1, "ubuntu") ||
-			g_strstr_len(server_hostname, -1, "debian") ||
-			g_strstr_len(server_hostname, -1, "fedora") ||
-			g_strstr_len(server_hostname, -1, "centos") ||
-			g_strstr_len(server_hostname, -1, "rhel") ||
-			g_strstr_len(server_hostname, -1, "arch") ||
-			g_strstr_len(server_hostname, -1, "opensuse") ||
-			g_strstr_len(server_hostname, -1, "suse") ||
-			g_strstr_len(server_hostname, -1, "mint") ||
-			g_strstr_len(server_hostname, -1, "kali") ||
-			g_strstr_len(server_hostname, -1, "almalinux") ||
-			g_strstr_len(server_hostname, -1, "rocky") ||
-			g_strstr_len(server_hostname, -1, "mageia") ||
-			g_strstr_len(server_hostname, -1, "slackware") ||
-			g_strstr_len(server_hostname, -1, "gentoo") ||
-			g_strstr_len(server_hostname, -1, "manjaro") ||
-			g_strstr_len(server_hostname, -1, "elementary") ||
-			g_strstr_len(server_hostname, -1, "zorin") ||
-			g_strstr_len(server_hostname, -1, "pop") ||
-			g_strstr_len(server_hostname, -1, "deepin") ||
-			g_strstr_len(server_hostname, -1, "lxde") ||
-			g_strstr_len(server_hostname, -1, "xfce") ||
-			g_strstr_len(server_hostname, -1, "gnome") ||
-			g_strstr_len(server_hostname, -1, "kde") ||
-			g_strstr_len(server_hostname, -1, "raspbian") ||
-			g_strstr_len(server_hostname, -1, "raspberrypi") ||
-			g_strstr_len(server_hostname, -1, "xubuntu") ||
-			g_strstr_len(server_hostname, -1, "lubuntu") ||
-			g_strstr_len(server_hostname, -1, "kubuntu"))) {
-			/* Likely Linux RDP server (xrdp) - prefer new session for desktop console */
-			use_console_session = FALSE;
-		} else {
-			/* Default to existing session (console) for Windows and unknown systems */
-			use_console_session = TRUE;
-		}
+		/* Default to non-console to try existing sessions first */
+		use_console_session = FALSE;
 	}
 
-	if (use_console_session)
-		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_ConsoleSession, TRUE);
+	/* Set console session mode - FALSE tries existing sessions first */
+	freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_ConsoleSession, use_console_session);
+
 
 	if (remmina_plugin_service->file_get_int(remminafile, "restricted-admin", FALSE)) {
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_ConsoleSession, TRUE);

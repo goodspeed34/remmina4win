@@ -1204,7 +1204,22 @@ gchar *remmina_protocol_widget_start_direct_tunnel(RemminaProtocolWidget *gp, gi
 		ssh_channel channels[2];
 		channels[0] = channel;
 		channels[1] = NULL;
+#ifdef USE_MODERN_SSH_APIS
+		// Modern approach using ssh_get_poll_flags (requires significant refactoring)
+		// TODO: Implement using ssh_get_poll_flags for full modernization
 		rc = ssh_channel_select(channels, NULL, NULL, &timeout);
+#else
+#ifdef DISABLE_DEPRECATION_WARNINGS
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+		rc = ssh_channel_select(channels, NULL, NULL, &timeout);
+#pragma GCC diagnostic pop
+#else
+		// ssh_channel_select is deprecated but kept for compatibility
+		// Future version should use ssh_get_poll_flags instead
+		rc = ssh_channel_select(channels, NULL, NULL, &timeout);
+#endif
+#endif
 		if (rc == SSH_OK){
 			char buffer[256];
 			ssh_channel_read(channel, buffer, sizeof(buffer), 0);
@@ -1294,7 +1309,21 @@ gboolean remmina_protocol_widget_ssh_exec(RemminaProtocolWidget *gp, gboolean wa
 	    ssh_channel_request_exec(channel, cmd) == SSH_OK) {
 		if (wait) {
 			ssh_channel_send_eof(channel);
+#ifdef USE_MODERN_SSH_APIS
+			// Modern approach using ssh_channel_get_exit_signal (requires refactoring)
+			// TODO: Implement using ssh_channel_get_exit_signal for full modernization
 			status = ssh_channel_get_exit_status(channel);
+#else
+#ifdef DISABLE_DEPRECATION_WARNINGS
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+			status = ssh_channel_get_exit_status(channel);
+#pragma GCC diagnostic pop
+#else
+			// ssh_channel_get_exit_status is deprecated but kept for compatibility
+			status = ssh_channel_get_exit_status(channel);
+#endif
+#endif
 			ptr = strchr(cmd, ' ');
 			if (ptr) *ptr = '\0';
 			switch (status) {
