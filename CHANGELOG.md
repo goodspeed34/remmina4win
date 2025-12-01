@@ -1,3 +1,16 @@
+## v1.4.42
+[full changelog](https://gitlab.com/Remmina/Remmina/compare/v1.4.41...v1.4.42)
+
+* Add OS-aware RDP session detection for Linux vs Windows hosts [!MR-TBD] *@jeffersonnunn*
+* Linux RDP servers now create new desktop sessions instead of X window manager menus [!MR-TBD] *@jeffersonnunn*
+* Implement VNC custom window size support from profile settings [!MR-TBD] *@jeffersonnunn*
+* Fix VNC resize timing to prevent race conditions during dynamic resolution changes [!MR-TBD] *@jeffersonnunn*
+* Force VNC redraw after scale mode changes for proper display [!MR-TBD] *@jeffersonnunn*
+* Enable SPICE protocol support by default in macOS builds [!MR-TBD] *@jeffersonnunn*
+* Fix SPICE const-correctness compilation error for stable builds [!MR-TBD] *@jeffersonnunn*
+* Add automatic dependency installation for PIL/Pillow in macOS build script [!MR-TBD] *@jeffersonnunn*
+* Comprehensive macOS native integration and keyboard mapping improvements [!MR-TBD] *@jeffersonnunn*
+
 ## v1.4.41
 [full changelog](https://gitlab.com/Remmina/Remmina/compare/v1.4.40...v1.4.41)
 
