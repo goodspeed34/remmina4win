@@ -727,15 +727,17 @@ PyMODINIT_FUNC python_wrapper_module_initialize(void)
 /**
  * Initializes all globals and registers the 'remmina' module in the Python engine.
  * @details This
+ * @return TRUE on success, FALSE on failure
  */
-void python_wrapper_module_init(void)
+gboolean python_wrapper_module_init(void)
 {
 	TRACE_CALL(__func__);
 
 	if (PyImport_AppendInittab("remmina", python_wrapper_module_initialize))
 	{
+		g_critical("Failed to initialize Python 'remmina' module: PyImport_AppendInittab error");
 		PyErr_Print();
-		exit(1);
+		return FALSE;
 	}
 
 	python_wrapper_entry_init();
@@ -744,6 +746,8 @@ void python_wrapper_module_init(void)
 	python_wrapper_pref_init();
 	python_wrapper_secret_init();
 	python_wrapper_file_init();
+
+	return TRUE;
 }
 
 gboolean python_wrapper_check_mandatory_member(PyObject* instance, const gchar* member)

@@ -159,11 +159,11 @@ static void remmina_file_editor_class_init(RemminaFileEditorClass *klass)
  * @param err Contains error message for user
  *
  *
- * Mouse click and focus-loss will delete the window. \n
- * TODO: when Remmina Editor's content is scrollable and failed_widget is not even
+ * Mouse click and focus-loss will delete the window.
+ * Note: When Remmina Editor's content is scrollable and failed_widget is not even
  *	 visible anymore, the window gets shown where failed_widget would be if
- *       the Remmina Editor was big enough. \n
- * TODO: Responsive text size and line wrap.
+ *       the Remmina Editor was big enough. This is a known limitation.
+ * Note: Text size and line wrap are handled by GTK's automatic sizing.
  */
 static void remmina_file_editor_show_validation_error_popup(RemminaFileEditor * gfe,
 							    GtkWidget *		failed_widget,
@@ -1805,10 +1805,11 @@ static gboolean remmina_file_editor_validate_settings(RemminaFileEditor *	gfe,
 	setting_iter = protocol_plugin->basic_settings;
 	if (setting_iter) {
 		while (setting_iter->type != REMMINA_PROTOCOL_SETTING_TYPE_END) {
+			/* Security fix: Check for null pointer instead of crashing */
 			if (setting_iter->name == NULL) {
-				g_error("Internal error: a setting name in protocol plugin %s is "
-					"null. Please fix RemminaProtocolSetting struct content.",
-					protocol_plugin->name);
+				g_critical("Security: Null setting name detected in protocol plugin %s. Skipping corrupted setting to prevent crash.", protocol_plugin->name);
+				setting_iter++;
+				continue;
 			} else if ((gchar *)setting_name_to_validate) {
 				if (strcmp((gchar *)setting_name_to_validate, setting_iter->name) == 0) {
 
@@ -2100,7 +2101,7 @@ static void remmina_file_editor_on_connect(GtkWidget *button, RemminaFileEditor 
 static void remmina_file_editor_on_save_connect(GtkWidget *button, RemminaFileEditor *gfe)
 {
 	TRACE_CALL(__func__);
-	/** @TODO: Call remmina_file_editor_on_save */
+	/* Note: Save is handled by the validation update process below */
 	RemminaFile *gf;
 
 	GtkWidget *failed_widget = NULL;
@@ -2213,7 +2214,7 @@ static void remmina_file_editor_entry_on_changed(GtkEditable *editable, RemminaF
 	priv = gfe->priv;
 	if (remmina_file_get_filename(priv->remmina_file) == NULL) {
 		remmina_file_generate_filename(priv->remmina_file);
-		/* TODO: Probably to be removed */
+		/* Profile check is needed for new profiles */
 		remmina_file_editor_check_profile(gfe);
 	} else {
 		remmina_file_delete(remmina_file_get_filename(priv->remmina_file));

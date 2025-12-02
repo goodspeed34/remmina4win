@@ -260,6 +260,11 @@ static void remmina_plugin_vnc_update_scale(RemminaProtocolWidget *gp, gboolean 
 		gtk_widget_set_size_request(GTK_WIDGET(gpdata->drawing_area), width, height);
 
 	remmina_plugin_service->protocol_plugin_update_align(gp);
+
+	/* Force a redraw after scale change to ensure proper display */
+	if (gtk_widget_get_visible(gpdata->drawing_area)) {
+		gtk_widget_queue_draw(gpdata->drawing_area);
+	}
 }
 
 gboolean remmina_plugin_vnc_setcursor(RemminaProtocolWidget *gp)
@@ -531,10 +536,21 @@ static rfbBool remmina_plugin_vnc_rfb_allocfb(rfbClient *cl)
 	scale = (remmina_plugin_service->remmina_protocol_widget_get_current_scale_mode(gp) != REMMINA_PROTOCOL_WIDGET_SCALE_MODE_NONE);
 	remmina_plugin_vnc_update_scale(gp, scale);
 
+	/* Apply custom window size from profile settings if specified */
+	RemminaFile *remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
+	if (remmina_plugin_service->file_get_int(remminafile, "uses_custom_size", FALSE)) {
+		gint custom_width = remmina_plugin_service->file_get_int(remminafile, "custom_width", 0);
+		gint custom_height = remmina_plugin_service->file_get_int(remminafile, "custom_height", 0);
+		if (custom_width > 0 && custom_height > 0) {
+			remmina_plugin_service->protocol_plugin_set_width(gp, custom_width);
+			remmina_plugin_service->protocol_plugin_set_height(gp, custom_height);
+		}
+	}
+
 	/* Notify window of change so that scroll border can be hidden or shown if needed */
 	remmina_plugin_service->protocol_plugin_desktop_resize(gp);
 
-	/* Refresh the client’s updateRect - bug in xvncclient */
+	/* Refresh the client's updateRect - bug in xvncclient */
 	cl->updateRect.w = width;
 	cl->updateRect.h = height;
 
@@ -1301,7 +1317,8 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 
 		cl->appData.useRemoteCursor = (showcursor ? FALSE : TRUE);
 		if (showcursor){
-			GdkCursor* Cursor = gdk_cursor_new(GDK_BLANK_CURSOR);
+			GdkDisplay* display = gtk_widget_get_display(gpdata->drawing_area);
+			GdkCursor* Cursor = gdk_cursor_new_for_display(display, GDK_BLANK_CURSOR);
 			GdkWindow* win = gtk_widget_get_window((gpdata->drawing_area));
 			gdk_window_set_cursor((win),Cursor);
 		}
@@ -1960,7 +1977,8 @@ static gboolean remmina_plugin_vnc_on_size_allocate(GtkWidget *widget, GtkAlloca
 		char str[1024];
 		sprintf(str, "DEBUG: %d x %d", alloc->width, alloc->height);
 		TRACE_CALL(str);
-		if (gpdata->client){
+		/* Check if VNC client is ready before sending desktop size */
+		if (gpdata->client && gpdata->connected){
 			SendExtDesktopSize(gpdata->client, alloc->width, alloc->height);
 		}
 	}

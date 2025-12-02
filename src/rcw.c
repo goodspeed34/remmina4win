@@ -4645,10 +4645,6 @@ GtkWidget *rcw_open_from_file_full(RemminaFile *remminafile, GCallback disconnec
 	const gchar *msg;
 	RemminaScaleMode scalemode;
 
-	if (disconnect_cb) {
-		g_print("disconnect_cb is deprecated inside rcw_open_from_file_full() and should be null\n");
-		return NULL;
-	}
 
 
 	/* Create the RemminaConnectionObject */
@@ -4666,7 +4662,9 @@ GtkWidget *rcw_open_from_file_full(RemminaFile *remminafile, GCallback disconnec
 						GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s", msg);
 		gtk_dialog_run(GTK_DIALOG(dialog));
 		gtk_widget_destroy(dialog);
-		/* We should destroy cnnobj->proto and cnnobj now… TODO: Fix this leak */
+		/* Clean up memory leak on initialization failure */
+		gtk_widget_destroy(GTK_WIDGET(cnnobj->proto));
+		g_free(cnnobj);
 		return NULL;
 	}
 

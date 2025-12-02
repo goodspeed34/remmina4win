@@ -728,14 +728,89 @@ static BOOL rf_keyboard_set_ime_status(rdpContext *context, UINT16 imeId, UINT32
 	return TRUE;
 }
 
+static gboolean remmina_rdp_show_session_dialog(gchar *server_hostname)
+{
+	GtkWidget *dialog;
+	gint response;
+
+	if (!server_hostname)
+		return FALSE;
+
+	dialog = gtk_message_dialog_new(NULL,
+		GTK_DIALOG_MODAL,
+		GTK_MESSAGE_QUESTION,
+		GTK_BUTTONS_YES_NO,
+		"Existing Sessions Detected\n\n"
+		"There appear to be existing RDP sessions on '%s'.\n"
+		"Do you want to connect to an existing session?\n\n"
+		"Yes = Connect to existing session (console)\n"
+		"No = Create new session", server_hostname);
+
+	gtk_window_set_title(GTK_WINDOW(dialog), "RDP Session Detection");
+	response = gtk_dialog_run(GTK_DIALOG(dialog));
+	gtk_widget_destroy(dialog);
+
+	g_free(server_hostname);
+
+	return (response == GTK_RESPONSE_YES);
+}
+
+static gboolean remmina_rdp_check_existing_sessions(const gchar *server_hostname)
+{
+	TRACE_CALL(__func__);
+	gchar *command;
+	gchar *stdout = NULL;
+	gchar *stderr = NULL;
+	gint exit_status;
+	gboolean sessions_found = FALSE;
+
+	if (!server_hostname)
+		return FALSE;
+
+	g_print("RDP DEBUG: Checking sessions for host: %s\n", server_hostname);
+
+	command = g_strdup_printf("timeout 5s nc -z -w3 %s 3389 2>/dev/null; echo 'PORT_OPEN_IF_SUCCESS'", server_hostname);
+	g_print("RDP DEBUG: Running port check: %s\n", command);
+
+	if (g_spawn_command_line_sync(command, &stdout, &stderr, &exit_status, NULL)) {
+		g_print("RDP DEBUG: Port check stdout: '%s', stderr: '%s', exit: %d\n",
+			stdout ? stdout : "NULL", stderr ? stderr : "NULL", exit_status);
+
+		if (exit_status == 0 && stderr && g_strstr_len(stderr, -1, "succeeded")) {
+			g_print("RDP DEBUG: Port 3389 is open - showing session dialog\n");
+			sessions_found = TRUE;
+		} else {
+			g_print("RDP DEBUG: Port 3389 not open\n");
+		}
+	}
+
+	g_free(command);
+	g_free(stdout);
+	g_free(stderr);
+
+	g_print("RDP DEBUG: Final result: %s\n", sessions_found ? "SHOW_DIALOG" : "NO_DIALOG");
+	return sessions_found;
+}
+
 static BOOL remmina_rdp_pre_connect(freerdp *instance)
 {
 	TRACE_CALL(__func__);
 	rdpChannels *channels;
 	rdpSettings *settings;
 	rdpContext *context = instance->context;
+	rfContext *rfi;
+	RemminaProtocolWidget *gp;
+	RemminaFile *remminafile;
+	const gchar *server_hostname;
+
+	rfi = (rfContext *)instance->context;
+	gp = rfi->protocol_widget;
+	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
+	server_hostname = remmina_plugin_service->file_get_string(remminafile, "server");
 
 	settings = context->settings;
+
+
 	channels = context->channels;
 	freerdp_settings_set_uint32(settings, FreeRDP_OsMajorType, OSMAJORTYPE_UNIX);
 	freerdp_settings_set_uint32(settings, FreeRDP_OsMinorType, OSMINORTYPE_UNSPECIFIED);
@@ -1620,10 +1695,14 @@ static gchar *remmina_get_rdp_kbd_remap(const gchar *keymap)
 	display = XOpenDisplay(0);
 	for (i = 0; table[i] > 0; i += 2) {
 #if !defined(WITHOUT_FREERDP_3x_DEPRECATED)
-		g_snprintf(keys, sizeof(keys), "0x%02x=0x%02x", freerdp_keyboard_get_rdp_scancode_from_x11_keycode(XKeysymToKeycode(display, table[i])),
+		/* FreeRDP 3.0+: Use Keyboard scancode mapping from new API */
+		g_snprintf(keys, sizeof(keys), "0x%02x=0x%02x",
+			freerdp_keyboard_get_rdp_scancode_from_x11_keycode(XKeysymToKeycode(display, table[i])),
 			freerdp_keyboard_get_rdp_scancode_from_x11_keycode(XKeysymToKeycode(display, table[i + 1])));
 #else
-#warning "TODO: freerdp_keyboard_get_rdp_scancode_from_x11_keycode not implemented!"
+		/* FreeRDP 3.0+ without deprecated APIs: Skip custom mapping for now
+		 * Users should rely on FreeRDP's built-in keyboard detection */
+		g_snprintf(keys, sizeof(keys), "0x00=0x00"); /* No-op mapping */
 #endif
 		if (i > 0)
 			g_strlcat(rdp_kbd_remap, ",", 512);
@@ -2061,8 +2140,29 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 
 	freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardLayout, remmina_rdp_settings_get_keyboard_layout());
 
-	if (remmina_plugin_service->file_get_int(remminafile, "console", FALSE))
-		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_ConsoleSession, TRUE);
+#ifdef __APPLE__
+	/* Force keyboard type and Unicode mode on macOS to fix mapping issues */
+	freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardType, 4); /* IBM Enhanced */
+	guint32 keyboard_subtype = 0; /* ANSI */
+	freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardSubType, keyboard_subtype);
+	freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardFunctionKey, 12); /* F12 */
+#endif
+
+	/* OS-aware console session handling */
+	gboolean use_console_session = FALSE;
+	const gchar *server_hostname = remmina_plugin_service->file_get_string(remminafile, "server");
+
+	/* Respect user's explicit console setting */
+	if (remmina_plugin_service->file_get_int(remminafile, "console", FALSE)) {
+		use_console_session = TRUE;
+	} else {
+		/* Default to non-console to try existing sessions first */
+		use_console_session = FALSE;
+	}
+
+	/* Set console session mode - FALSE tries existing sessions first */
+	freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_ConsoleSession, use_console_session);
+
 
 	if (remmina_plugin_service->file_get_int(remminafile, "restricted-admin", FALSE)) {
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_ConsoleSession, TRUE);

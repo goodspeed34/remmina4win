@@ -371,7 +371,8 @@ struct rf_context {
 	GHashTable *		object_table;
 
 	GAsyncQueue *		ui_queue;
-	pthread_mutex_t		ui_queue_mutex;
+	/* Performance optimization: removed redundant ui_queue_mutex
+	 * GAsyncQueue is already thread-safe by design */
 	guint			ui_handler;
 
 	GArray *		pressed_keys;

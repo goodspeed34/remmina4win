@@ -40,6 +40,10 @@
 
 #include "remmina_icon.h"
 
+#ifdef __APPLE__
+#include "remmina_macos_statusitem.h"
+#endif
+
 #ifdef HAVE_LIBAPPINDICATOR
 #  ifdef HAVE_AYATANA_LIBAPPINDICATOR
 #    include <libayatana-appindicator/app-indicator.h>
@@ -420,10 +424,19 @@ void remmina_icon_init(void)
 		REMMINA_INFO(_("%s You may need to install, and use Gnome Shell Extension Appindicator"), msg);
 
 	if (!remmina_icon.icon && !remmina_pref.disable_tray_icon) {
+#ifdef __APPLE__
+		// Use native macOS status item
+		extern gboolean remmina_macos_statusitem_init(RemminaPluginService *service, GdkPixbuf *icon);
+		if (!remmina_macos_statusitem_init(remmina_plugin_service, NULL)) {
+			REMMINA_WARNING("Failed to create macOS Status Item");
+		}
+#else
+		// Use libappindicator on Linux/BSD
 		remmina_icon.icon = app_indicator_new("remmina-icon", remmina_panel, APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
 		app_indicator_set_status(remmina_icon.icon, APP_INDICATOR_STATUS_ACTIVE);
 		app_indicator_set_title(remmina_icon.icon, "Remmina");
 		remmina_icon_populate_menu();
+#endif
 	} else if (remmina_icon.icon) {
 		app_indicator_set_status(remmina_icon.icon, remmina_pref.disable_tray_icon ?
 					 APP_INDICATOR_STATUS_PASSIVE : APP_INDICATOR_STATUS_ACTIVE);

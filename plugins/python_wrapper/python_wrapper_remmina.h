@@ -60,8 +60,9 @@ G_BEGIN_DECLS
 
 /**
  * Initializes the 'remmina' module in the Python engine.
+ * @return TRUE on success, FALSE on failure
  */
-void python_wrapper_module_init(void);
+gboolean python_wrapper_module_init(void);
 
 /**
  * @brief 	Returns a pointer to the Python instance, mapped to the RemminaProtocolWidget or null if not found.

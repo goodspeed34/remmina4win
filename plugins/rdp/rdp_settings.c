@@ -48,7 +48,11 @@ static void remmina_rdp_settings_kbd_init(void)
 #if !defined(WITHOUT_FREERDP_3x_DEPRECATED)
 	keyboard_layout = freerdp_keyboard_init(rdp_keyboard_layout);
 #else
-#warning "TODO: freerdp_keyboard_init not implemented!"
+	/* FreeRDP 3.0+ uses automatic keyboard layout detection
+	 * Keyboard layout is now handled internally by freerdp
+	 * We still keep the user preference for reference */
+	REMMINA_PLUGIN_DEBUG("FreeRDP 3.0+: Using automatic keyboard layout detection");
+	keyboard_layout = 0; /* Let FreeRDP auto-detect */
 #endif
 #else
 	rdp_keyboard_remapping_list = g_strdup(
@@ -77,6 +81,12 @@ void remmina_rdp_settings_init(void)
 guint remmina_rdp_settings_get_keyboard_layout(void)
 {
 	TRACE_CALL(__func__);
+
+	/* Force US English keyboard layout (0x00000409) on macOS to fix mapping issues */
+#ifdef __APPLE__
+	return 0x00000409;
+#endif
+
 	return keyboard_layout;
 }
 

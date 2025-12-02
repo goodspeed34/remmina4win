@@ -36,6 +36,7 @@
  */
 
 #include <glib/gi18n.h>
+#include <glib/gstdio.h>
 #include "remmina_about.h"
 #include "remmina_public.h"
 #include "remmina/remmina_trace_calls.h"
@@ -48,7 +49,33 @@ void remmina_about_open(GtkWindow *parent)
 	GtkBuilder *builder = remmina_public_gtk_builder_new_from_resource ("/org/remmina/Remmina/src/../data/ui/remmina_about.glade");
 	GtkDialog *dialog = GTK_DIALOG(gtk_builder_get_object(builder, "dialog_remmina_about"));
 
-	gtk_about_dialog_set_version(GTK_ABOUT_DIALOG(dialog), VERSION " (git " REMMINA_GIT_REVISION ")");
+	/* Read version from version.txt file */
+	gchar *version_text = NULL;
+	gchar *version_file_path = g_build_filename(g_get_user_data_dir(), "remmina", "version.txt", NULL);
+
+	if (g_file_test(version_file_path, G_FILE_TEST_EXISTS)) {
+		GError *error = NULL;
+		if (g_file_get_contents(version_file_path, &version_text, NULL, &error)) {
+			g_strstrip(version_text);
+		} else {
+			g_warning("Failed to read version.txt: %s", error ? error->message : "Unknown error");
+			g_clear_error(&error);
+			version_text = NULL;
+		}
+	} else {
+		g_warning("version.txt not found at %s", version_file_path);
+	}
+
+	g_free(version_file_path);
+
+	/* Use version from file if available, otherwise fall back to VERSION macro */
+	const gchar *final_version = version_text ? version_text : VERSION;
+	gchar *version_with_git = g_strdup_printf("%s (git %s)", final_version, REMMINA_GIT_REVISION);
+
+	gtk_about_dialog_set_version(GTK_ABOUT_DIALOG(dialog), version_with_git);
+
+	g_free(version_text);
+	g_free(version_with_git);
 	// TRANSLATORS: translator-credits should be replaced with a formatted list of translators in your own language
 	gtk_about_dialog_set_translator_credits(GTK_ABOUT_DIALOG(dialog), _("translator-credits"));
 

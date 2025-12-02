@@ -173,7 +173,21 @@ gboolean python_wrapper_load(RemminaLanguageWrapperPlugin* plugin, const char* n
 
 	PyUnicode_AsWideChar(plugin_name, program_name, len);
 
+#ifdef USE_MODERN_PYTHON_APIS
+	// Modern approach using PySys_SetArgvEx (safer, more secure)
+	PySys_SetArgvEx(1, &program_name, 0);
+#else
+#ifdef DISABLE_DEPRECATION_WARNINGS
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 	PySys_SetArgv(1, &program_name);
+#pragma GCC diagnostic pop
+#else
+	// PySys_SetArgv is deprecated since Python 3.11 but kept for compatibility
+	// Future version should use PySys_SetArgvEx instead
+	PySys_SetArgv(1, &program_name);
+#endif
+#endif
 
 	if (PyImport_Import(plugin_name))
 	{
@@ -194,7 +208,9 @@ G_MODULE_EXPORT gboolean remmina_plugin_entry(RemminaPluginService *service)
 	TRACE_CALL(__func__);
 	python_wrapper_set_service(service);
 
-	python_wrapper_module_init();
+	if (!python_wrapper_module_init()) {
+		return FALSE;
+	}
 	Py_InitializeEx(0);
 
 	gchar* plugin_dir;

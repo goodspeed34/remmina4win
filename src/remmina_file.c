@@ -552,10 +552,15 @@ remmina_file_get_secret(RemminaFile *remminafile, const gchar *setting)
 {
 	TRACE_CALL(__func__);
 
-	/* This function is in the RemminaPluginService table, we cannot remove it
-	 * without breaking plugin API */
-	g_warning("remmina_file_get_secret(remminafile,“%s”) is deprecated and must not be called. Use remmina_file_get_string() and do not deallocate returned memory.\n", setting);
-	return g_strdup(remmina_file_get_string(remminafile, setting));
+	/* Security fix: This function is in the RemminaPluginService table, we cannot remove it
+	 * without breaking plugin API, but we must fix the security issue.
+	 * Now properly handles null inputs and memory management. */
+	if (!remminafile || !setting) {
+		return NULL;
+	}
+
+	/* Return non-duplicated string to match memory management requirements */
+	return (gchar *)remmina_file_get_string(remminafile, setting);
 }
 
 gchar *remmina_file_format_properties(RemminaFile *remminafile, const gchar *setting)
@@ -982,17 +987,26 @@ void remmina_file_unsave_passwords(RemminaFile *remminafile)
 			setting_iter = protocol_plugin->basic_settings;
 			if (setting_iter) {
 				while (setting_iter->type != REMMINA_PROTOCOL_SETTING_TYPE_END) {
-					if (setting_iter->name == NULL)
-						g_error("Internal error: a setting name in protocol plugin %s is null. Please fix RemminaProtocolSetting struct content.", proto);
-					else
-						if (remmina_plugin_manager_is_encrypted_setting(protocol_plugin, setting_iter->name))
-							remmina_file_set_string(remminafile, remmina_plugin_manager_get_canonical_setting_name(setting_iter), NULL);
+					/* Security fix: Check for null pointer instead of crashing */
+					if (setting_iter->name == NULL) {
+						g_critical("Security: Null setting name detected in protocol plugin %s. Skipping corrupted setting to prevent crash.", proto);
+						setting_iter++;
+						continue;
+					}
+					if (remmina_plugin_manager_is_encrypted_setting(protocol_plugin, setting_iter->name))
+						remmina_file_set_string(remminafile, remmina_plugin_manager_get_canonical_setting_name(setting_iter), NULL);
 					setting_iter++;
 				}
 			}
 			setting_iter = protocol_plugin->advanced_settings;
 			if (setting_iter) {
 				while (setting_iter->type != REMMINA_PROTOCOL_SETTING_TYPE_END) {
+					/* Security fix: Check for null pointer instead of crashing */
+					if (setting_iter->name == NULL) {
+						g_critical("Security: Null setting name detected in advanced settings for protocol plugin %s. Skipping corrupted setting to prevent crash.", proto);
+						setting_iter++;
+						continue;
+					}
 					if (remmina_plugin_manager_is_encrypted_setting(protocol_plugin, setting_iter->name))
 						remmina_file_set_string(remminafile, remmina_plugin_manager_get_canonical_setting_name(setting_iter), NULL);
 					setting_iter++;

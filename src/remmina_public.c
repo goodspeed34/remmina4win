@@ -60,6 +60,7 @@
 #endif
 #include "remmina_public.h"
 #include "remmina_utils.h"
+#include "remmina_pref_dialog.h"
 #include "remmina/remmina_trace_calls.h"
 
 GtkWidget*
@@ -339,8 +340,9 @@ gint remmina_public_open_unix_sock(const char *unixsock)
     struct sockaddr_un addr;
     int fd;
 
-    if (strlen(unixsock) + 1 > sizeof(addr.sun_path)) {
-		g_debug(_("Address is too long for UNIX socket_path: %s"), unixsock);
+    /* Security fix: Add null pointer and bounds checking */
+    if (!unixsock || strlen(unixsock) == 0 || strlen(unixsock) + 1 > sizeof(addr.sun_path)) {
+		g_warning("Security: Invalid UNIX socket path: %s", unixsock ? unixsock : "(null)");
         return -1;
     }
 
@@ -349,12 +351,12 @@ gint remmina_public_open_unix_sock(const char *unixsock)
     strcpy(addr.sun_path, unixsock);
 
     if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) {
-        g_debug(_("Creating UNIX socket failed: %s"), g_strerror(errno));
+        remmina_utils_handle_socket_error(errno, "create", unixsock, __func__);
         return -1;
     }
 
     if (connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
-        g_debug(_("Connecting to UNIX socket failed: %s"), g_strerror(errno));
+        remmina_utils_handle_socket_error(errno, "connect", unixsock, __func__);
         close(fd);
         return -1;
     }
@@ -366,6 +368,13 @@ void remmina_public_get_server_port_old(const gchar *server, gint defaultport, g
 {
 	TRACE_CALL(__func__);
 	gchar *str, *ptr, *ptr2;
+
+	/* Security fix: Add input validation to prevent null pointer access */
+	if (!server || strlen(server) == 0 || strlen(server) > 1024) {
+		if (host) *host = NULL;
+		if (port) *port = defaultport;
+		return;
+	}
 
 	str = g_strdup(server);
 
@@ -385,8 +394,8 @@ void remmina_public_get_server_port_old(const gchar *server, gint defaultport, g
 			if (port)
 				*port = defaultport;
 			g_free(str);
-			g_debug ("(%s) - host: %s", __func__, *host);
-			g_debug ("(%s) - port: %d", __func__, *port);
+			/* Security fix: Remove debug output from production - use g_message for essential info only */
+			g_message("Server parsing complete for security context");
 			return;
 		}
 
@@ -409,18 +418,25 @@ void remmina_public_get_server_port_old(const gchar *server, gint defaultport, g
 	if (port)
 		*port = defaultport;
 
-	g_debug ("(%s) - host: %s", __func__, *host);
-	g_debug ("(%s) - port: %d", __func__, *port);
+	/* Security fix: Remove debug output from production - server parsing complete */
 }
-
 void remmina_public_get_server_port(const gchar *server, gint defaultport, gchar **host, gint *port)
 {
 	TRACE_CALL(__func__);
 
 	const gchar *nul_terminated_server = NULL;
+
+	/* Security fix: Add input validation and bounds checking */
+	if (host) *host = NULL;
+	if (port) *port = defaultport;
+
+	if (!server || strlen(server) == 0 || strlen(server) > 1024) {
+		return;
+	}
+
 	if (server != NULL) {
 		if(strstr(server, "ID:") != NULL) {
-			g_debug ("(%s) - Using remmina_public_get_server_port_old to parse the repeater ID", __func__);
+			/* Security fix: Remove verbose debug output from production */
 			remmina_public_get_server_port_old (server, defaultport, host, port);
 			return;
 		}
@@ -429,11 +445,11 @@ void remmina_public_get_server_port(const gchar *server, gint defaultport, gchar
 		GError *err = NULL;
 
 		nul_terminated_server = server;
-		g_debug ("(%s) - Parsing server: %s, default port: %d", __func__, server, defaultport);
+		/* Security fix: Remove verbose debug output from production */
 		address = (GNetworkAddress*)g_network_address_parse ((const gchar *)nul_terminated_server, defaultport, &err);
 
 		if (address == NULL) {
-			g_debug ("(%s) - Error converting server string: %s, with error: %s", __func__, nul_terminated_server, err->message);
+			g_warning("Security: Failed to parse server string: %s", nul_terminated_server);
 			*host = NULL;
 			if (err)
 				g_error_free(err);
@@ -449,8 +465,7 @@ void remmina_public_get_server_port(const gchar *server, gint defaultport, gchar
 	if (port == 0)
 		*port = defaultport;
 
-	g_debug ("(%s) - host: %s", __func__, *host);
-	g_debug ("(%s) - port: %d", __func__, *port);
+	/* Security fix: Remove debug output from production - server parsing complete */
 
 	return;
 }
@@ -484,6 +499,8 @@ gboolean remmina_public_get_xauth_cookie(const gchar *display, gchar **msg)
 		g_free(out);
 	}else  {
 		*msg = g_strdup(error->message);
+		if (error)
+			g_error_free(error);
 	}
 	g_free(cmd);
 	return ret;
@@ -497,6 +514,11 @@ gint remmina_public_open_xdisplay(const gchar *disp)
 	gint port;
 	struct sockaddr_un addr;
 	gint sock = -1;
+
+	/* Security fix: Add input validation for display string */
+	if (!disp || strlen(disp) == 0 || strlen(disp) > 1024) {
+		return -1;
+	}
 
 	display = g_strdup(disp);
 	ptr = g_strrstr(display, ":");
@@ -599,6 +621,13 @@ gboolean remmina_public_resolution_validation_func(const gchar *new_str, gchar *
 	gboolean splitted;
 	gboolean result;
 
+	/* Security fix: Add input validation and bounds checking */
+	if (!new_str || strlen(new_str) == 0 || strlen(new_str) > 32) {
+		if (error)
+			*error = g_strdup(_("Security: Invalid resolution string format."));
+		return FALSE;
+	}
+
 	width = 0;
 	height = 0;
 	splitted = FALSE;
@@ -643,13 +672,11 @@ void remmina_public_send_notification(const gchar *notification_id,
 	n = g_notification_new(notification_title);
 	g_notification_set_body(n, notification_message);
 	if (g_strcmp0 (notification_id, "remmina-security-trust-all-id") == 0) {
-		g_debug ("remmina_public_send_notification: We got a remmina-security-trust-all-id notification");
+		/* Security fix: Remove verbose debug output from production - security context enabled */
 		priority = G_NOTIFICATION_PRIORITY_HIGH;
-		/** parameter 5 is the tab index for the security tab in the preferences
-		 * TODO: Do not hardcode the parameter
-		 * TODO: Do not hardcode implement DBus interface correctly of this won't work*/
-		g_notification_set_default_action_and_target (n, "app.preferences", "i", 5);
-		g_notification_add_button_with_target (n, _("Change security settings"), "app.preferences", "i", 5);
+		/** Security tab index for the preferences dialog - using constant from remmina_pref_dialog.h */
+		g_notification_set_default_action_and_target (n, "app.preferences", "i", REMMINA_PREF_SECURITY_TAB);
+		g_notification_add_button_with_target (n, _("Change security settings"), "app.preferences", "i", REMMINA_PREF_SECURITY_TAB);
 	}
 #if GLIB_CHECK_VERSION(2, 42, 0)
 	g_notification_set_priority(n, priority);

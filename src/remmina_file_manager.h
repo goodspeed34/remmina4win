@@ -57,5 +57,7 @@ GNode *remmina_file_manager_get_group_tree(void);
 void remmina_file_manager_free_group_tree(GNode *node);
 /* Load or import a file */
 RemminaFile *remmina_file_manager_load_file(const gchar *filename);
+/* Unified file copy function - consolidates duplicate implementations */
+gboolean remmina_files_copy(const char *src_path, const char *dst_path);
 
 G_END_DECLS
