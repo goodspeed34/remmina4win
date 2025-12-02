@@ -41,13 +41,20 @@ fi
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"
 
-echo "🏗️  Configuring Remmina with native macOS features..."
+echo "🏗️  Configuring Remmina with native macOS features for ARM64..."
+
+# ARM64-specific optimizations for M4/M2/M3 processors
+ARCH_FLAGS="-march=armv8.5-a -mtune=apple-a14"
+SYSROOT=$(xcrun --sdk macosx --show-sdk-path)
 
 # Configure CMake with all native macOS features enabled
 cmake -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX="$INSTALL_PREFIX" \
       -DCMAKE_PREFIX_PATH="$(brew --prefix)" \
-      -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 \
+      -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+      -DCMAKE_OSX_SYSROOT="$SYSROOT" \
+      -DCMAKE_C_FLAGS="$ARCH_FLAGS" \
+      -DCMAKE_CXX_FLAGS="$ARCH_FLAGS" \
       -DHAVE_LIBAPPINDICATOR=OFF \
       -DWITH_APPINDICATOR=OFF \
       -DWITH_FREERDP3=ON \
@@ -308,7 +315,7 @@ EOF
 cat > "$MACOS_DIR/remmina" << 'EOF'
 #!/bin/bash
 
-# Remmina macOS App Bundle Wrapper
+# Remmina macOS App Bundle Wrapper for ARM64/Apple Silicon
 # Uses the properly installed Remmina with native macOS integration
 
 # Get the directory where this script is located
@@ -320,10 +327,10 @@ export XDG_DATA_DIRS="$HOME/.local/share:$(brew --prefix)/share:/usr/share:$XDG_
 export XDG_CONFIG_HOME="$HOME/.config"
 export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig:$PKG_CONFIG_PATH"
 
-# Set proper library paths
+# Set proper library paths for ARM64
 export DYLD_LIBRARY_PATH="$HOME/.local/lib:$HOME/.local/lib/remmina/plugins:$DYLD_LIBRARY_PATH"
 
-# Fix GTK issues but keep GUI settings and icons
+# ARM64-specific GTK fixes
 export GTK_THEME=Adwaita
 export GTK_FILE_CHOOSER_DIALOG_USE_NATIVE_BACKEND=0
 export GTK_CSD=0
@@ -331,8 +338,21 @@ export GSETTINGS_BACKEND=keyfile
 export GTK_ICON_THEME_NAME=Adwaita
 export GTK_ICON_THEME_PATH="$(brew --prefix)/share/icons"
 
-# Launch the properly installed Remmina
-exec "$HOME/.local/bin/remmina" "$@"
+# Fix for Preferences crash on ARM64
+export GDK_PIXBUF_MODULE_FILE="$(brew --prefix)/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
+export GDK_PIXBUF_MODULEDIR="$(brew --prefix)/lib/gdk-pixbuf-2.0/2.10.0/loaders"
+
+# macOS sandbox compatibility
+export NSUnbufferedIO=YES
+export CFPreferencesUseAppGroups=YES
+
+# Launch the properly installed Remmina with proper error handling
+if [ -f "$HOME/.local/bin/remmina" ]; then
+    exec "$HOME/.local/bin/remmina" "$@"
+else
+    echo "Error: Remmina binary not found at $HOME/.local/bin/remmina"
+    exit 1
+fi
 EOF
 
 chmod +x "$MACOS_DIR/remmina"
