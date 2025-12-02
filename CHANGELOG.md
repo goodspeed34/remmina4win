@@ -1,4 +1,4 @@
-## v1.4.42 Beta 3
+## v1.4.42 Beta 3.1
 [full changelog](https://gitlab.com/Remmina/Remmina/compare/v1.4.41...v1.4.42)
 
 * Add OS-aware RDP session detection for Linux vs Windows hosts [!MR-TBD] *@jeffersonnunn*
@@ -12,6 +12,8 @@
 * Update macOS build script to handle newer SDK includes (Clang 17+) with optional compatibility mode for older systems [!MR-TBD] *@jeffersonnunn*
 * Add automatic dependency installation for PIL/Pillow in macOS build script [!MR-TBD] *@jeffersonnunn*
 * Comprehensive macOS native integration and keyboard mapping improvements [!MR-TBD] *@jeffersonnunn*
+* Fix ARM64 Apple Silicon Preferences crash with GLib/GSettings environment variables [!MR-TBD] *@jeffersonnunn*
+* Add dynamic version reading from version.txt for About dialog on macOS [!MR-TBD] *@jeffersonnunn*
 
 ## v1.4.41
 [full changelog](https://gitlab.com/Remmina/Remmina/compare/v1.4.40...v1.4.41)

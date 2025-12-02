@@ -34,9 +34,14 @@ ln -s /Applications "$INSTALLER_NAME/Applications"
 
 # Create installer background and layout
 mkdir -p "$INSTALLER_NAME/.background"
-cat > "$INSTALLER_NAME/.background/installer.png" << 'EOF'
-iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAYAAABgzU5VAAAABGdBTUEAALGPC/xhBQAAACBjSFJNAAB6JgAAgIQAAPoAAACA6AAAdTAAAOpgAAA6mAAAF3CculE8AAAACXBIWXMAAAsTAAALEwEAmpwYAAABt0lEQVR4nO3RMQ0AAAwDoN6z5AdkSfMA5GjQhJAAAAAElFTkSuQmCC
-EOF
+python3 -c "
+from PIL import Image, ImageDraw
+img = Image.new('RGB', (400, 300), '#f5f5f5')
+draw = ImageDraw.Draw(img)
+draw.rectangle([0, 0, 400, 300], outline='#333333', width=2)
+draw.text((20, 20), 'Drag Remmina to Applications', fill='#333333')
+img.save('$INSTALLER_NAME/.background/installer.png')
+"
 
 # Create installer script
 cat > "$INSTALLER_NAME/install.sh" << 'EOF'

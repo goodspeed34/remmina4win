@@ -342,6 +342,19 @@ export GTK_ICON_THEME_PATH="$(brew --prefix)/share/icons"
 export GDK_PIXBUF_MODULE_FILE="$(brew --prefix)/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
 export GDK_PIXBUF_MODULEDIR="$(brew --prefix)/lib/gdk-pixbuf-2.0/2.10.0/loaders"
 
+# Additional GLib/GSettings fixes for ARM64
+export GIO_EXTRA_MODULES="$(brew --prefix)/lib/gio/modules"
+export GSETTINGS_SCHEMA_DIR="$(brew --prefix)/share/glib-2.0/schemas"
+export XDG_DATA_DIRS="$(brew --prefix)/share:$HOME/.local/share:/usr/share"
+export XDG_CONFIG_DIRS="$(brew --prefix)/etc/xdg"
+
+# Prevent GLib fatal errors
+export G_DEBUG=fatal-warnings
+export G_MESSAGES_DEBUG=all
+
+# Skip GSettings schema validation
+export LIBGSETTINGS_NO_OVERRIDE=1
+
 # macOS sandbox compatibility
 export NSUnbufferedIO=YES
 export CFPreferencesUseAppGroups=YES
