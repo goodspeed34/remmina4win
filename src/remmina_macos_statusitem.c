@@ -135,16 +135,16 @@ gboolean remmina_macos_statusitem_init(RemminaPluginService *service, GdkPixbuf 
         
         [status_item retain];
         
-        // Set title and image
-        [status_item setTitle:@"Remmina"];
-        
-        if (icon) {
-            // Convert GdkPixbuf to NSImage
-            // This is a simplified conversion - in practice you'd want
-            // to load the macOS-native icon or convert properly
-            NSImage *nsImage = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
-            [status_item setImage:nsImage];
-            [nsImage release];
+        // Try to load the app icon first, fallback to title if fails
+        NSString *bundlePath = [[NSBundle mainBundle] bundlePath];
+        NSString *iconPath = [bundlePath stringByAppendingString:@"/Contents/Resources/remmina.icns"];
+        NSImage *appIcon = [[NSImage alloc] initWithContentsOfFile:iconPath];
+        if (appIcon && [appIcon isValid]) {
+            [status_item setImage:appIcon];
+            [appIcon release];
+        } else {
+            [status_item setTitle:@"R"];
+            if (appIcon) [appIcon release];
         }
         
         // Create menu
@@ -158,7 +158,8 @@ gboolean remmina_macos_statusitem_init(RemminaPluginService *service, GdkPixbuf 
         // Tool tip
         [status_item setToolTip:@"Remmina Remote Desktop Client"];
         
-        REMMINA_PLUGIN_DEBUG("macOS Status Item initialized");
+        REMMINA_PLUGIN_DEBUG("macOS Status Item initialized - Icon should appear in menu bar");
+        g_print("REMMINA: macOS Status Item created successfully\n");
         return TRUE;
     }
 }
