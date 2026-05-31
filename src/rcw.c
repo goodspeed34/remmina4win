@@ -2551,7 +2551,7 @@ rcw_create_toolbar(RemminaConnectionWindow *cnnwin, gint mode, gboolean is_float
 	priv->toolitem_menu = toolitem;
 
 	/* Open Main window */
-	toolitem = gtk_tool_button_new(NULL, "Open Remmina Main window");
+	toolitem = gtk_tool_button_new(NULL, _("Open the Remmina main window"));
 	gtk_tool_button_set_icon_name(GTK_TOOL_BUTTON(toolitem), "go-home-symbolic");
 	gtk_tool_item_set_tooltip_text(toolitem, _("Open the Remmina main window"));
 	gtk_toolbar_insert(GTK_TOOLBAR(toolbar), toolitem, -1);
@@ -2561,7 +2561,7 @@ rcw_create_toolbar(RemminaConnectionWindow *cnnwin, gint mode, gboolean is_float
 	priv->toolitem_new = toolitem;
 
 	/* Duplicate session */
-	toolitem = gtk_tool_button_new(NULL, "Duplicate connection");
+	toolitem = gtk_tool_button_new(NULL, _("Duplicate current connection"));
 	gtk_tool_button_set_icon_name(GTK_TOOL_BUTTON(toolitem), "org.remmina.Remmina-duplicate-symbolic");
 	gtk_tool_item_set_tooltip_text(toolitem, _("Duplicate current connection"));
 	gtk_toolbar_insert(GTK_TOOLBAR(toolbar), toolitem, -1);
@@ -2772,7 +2772,7 @@ rcw_create_toolbar(RemminaConnectionWindow *cnnwin, gint mode, gboolean is_float
 	gtk_toolbar_insert(GTK_TOOLBAR(toolbar), toolitem, -1);
 	gtk_widget_show(GTK_WIDGET(toolitem));
 
-	toolitem = gtk_tool_button_new(NULL, "_Screenshot");
+	toolitem = gtk_tool_button_new(NULL, _("Screenshot"));
 	gtk_tool_button_set_icon_name(GTK_TOOL_BUTTON(toolitem), "org.remmina.Remmina-camera-photo-symbolic");
 	rcw_set_tooltip(GTK_WIDGET(toolitem), _("Screenshot"), remmina_pref.shortcutkey_screenshot, 0);
 	gtk_toolbar_insert(GTK_TOOLBAR(toolbar), toolitem, -1);
@@ -2781,7 +2781,7 @@ rcw_create_toolbar(RemminaConnectionWindow *cnnwin, gint mode, gboolean is_float
 	priv->toolitem_screenshot = toolitem;
 
 
-	toolitem = gtk_tool_button_new(NULL, "_Edit_pref");
+	toolitem = gtk_tool_button_new(NULL, _("Preferences"));
 	gtk_tool_button_set_icon_name(GTK_TOOL_BUTTON(toolitem), "edit-symbolic");
 	rcw_set_tooltip(GTK_WIDGET(toolitem), _("Edit Preferences"), remmina_pref.shortcutkey_screenshot, 0);
 	gtk_toolbar_insert(GTK_TOOLBAR(toolbar), toolitem, -1);
@@ -2795,7 +2795,7 @@ rcw_create_toolbar(RemminaConnectionWindow *cnnwin, gint mode, gboolean is_float
 	gtk_widget_show(GTK_WIDGET(toolitem));
 
 	/* Minimize */
-	toolitem = gtk_tool_button_new(NULL, "_Bottom");
+	toolitem = gtk_tool_button_new(NULL, _("Minimize window"));
 	gtk_tool_button_set_icon_name(GTK_TOOL_BUTTON(toolitem), "org.remmina.Remmina-go-bottom-symbolic");
 	rcw_set_tooltip(GTK_WIDGET(toolitem), _("Minimize window"), remmina_pref.shortcutkey_minimize, 0);
 	gtk_toolbar_insert(GTK_TOOLBAR(toolbar), toolitem, -1);
@@ -2805,7 +2805,7 @@ rcw_create_toolbar(RemminaConnectionWindow *cnnwin, gint mode, gboolean is_float
 		gtk_widget_set_sensitive(GTK_WIDGET(toolitem), FALSE);
 
 	/* Reconnect */
-	toolitem = gtk_tool_button_new(NULL, "_Reconnect");
+	toolitem = gtk_tool_button_new(NULL, _("Reconnect"));
 	gtk_tool_button_set_icon_name(GTK_TOOL_BUTTON(toolitem), "org.remmina.Remmina-reconnect-symbolic");
 	gtk_widget_set_tooltip_text(GTK_WIDGET(toolitem), _("Reconnect"));
 	gtk_toolbar_insert(GTK_TOOLBAR(toolbar), toolitem, -1);
@@ -2813,7 +2813,7 @@ rcw_create_toolbar(RemminaConnectionWindow *cnnwin, gint mode, gboolean is_float
 	g_signal_connect(G_OBJECT(toolitem), "clicked", G_CALLBACK(rcw_toolbar_reconnect), cnnwin);
 
 	/* Disconnect */
-	toolitem = gtk_tool_button_new(NULL, "_Disconnect");
+	toolitem = gtk_tool_button_new(NULL, _("Disconnect"));
 	gtk_tool_button_set_icon_name(GTK_TOOL_BUTTON(toolitem), "org.remmina.Remmina-disconnect-symbolic");
 	rcw_set_tooltip(GTK_WIDGET(toolitem), _("Disconnect"), remmina_pref.shortcutkey_disconnect, 0);
 	gtk_toolbar_insert(GTK_TOOLBAR(toolbar), toolitem, -1);

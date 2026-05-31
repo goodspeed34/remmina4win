@@ -146,7 +146,7 @@ void remmina_bug_report_dialog_on_action_submit(GSimpleAction *action, GVariant 
 
 	REMMINA_DEBUG("Submit Button Clicked. Uploading Bug Report data.");
 
-	gchar *markup = GRAY_TEXT("Sending Bug Report...");
+	gchar *markup = GRAY_TEXT(_("Sending Bug Report..."));
 	gtk_label_set_markup(remmina_bug_report_dialog->bug_report_submit_status_label, markup);
 	g_free(markup);
 
@@ -155,14 +155,14 @@ void remmina_bug_report_dialog_on_action_submit(GSimpleAction *action, GVariant 
 
 	if (bug_report_data == NULL || (o = json_node_get_object(bug_report_data)) == NULL) {
 		REMMINA_DEBUG("Failed to grab bug report data, no request is sent");
-		gchar *markup = RED_TEXT("Failure: Unable to generate bug report message. Please try again.");
+		gchar *markup = RED_TEXT(_("Failure: Unable to generate bug report message. Please try again."));
 		gtk_label_set_markup(remmina_bug_report_dialog->bug_report_submit_status_label, markup);
 		g_free(markup);
 		json_node_unref(bug_report_data);
 		return;
 	} else if (strcmp(json_object_get_string_member(json_node_get_object(bug_report_data), "Name"), "") == 0) {
 		REMMINA_DEBUG("No text in name entry of bug report data, no request is sent");
-		gchar *markup = RED_TEXT("Failure: Name/Username is required. Please enter a Name/Username.");
+		gchar *markup = RED_TEXT(_("Failure: Name/Username is required. Please enter a Name/Username."));
 		gtk_label_set_markup(remmina_bug_report_dialog->bug_report_submit_status_label, markup);
 		g_free(markup);
 		json_node_unref(bug_report_data);
@@ -171,7 +171,7 @@ void remmina_bug_report_dialog_on_action_submit(GSimpleAction *action, GVariant 
 		gchar *email_text = g_strdup(json_object_get_string_member(json_node_get_object(bug_report_data), "Email"));
 		if (strcmp(email_text, "") == 0) {
 			REMMINA_DEBUG("No text in email entry of bug report data, no request is sent");
-			gchar *markup = RED_TEXT("Failure: Email is required. Please enter an email.");
+			gchar *markup = RED_TEXT(_("Failure: Email is required. Please enter an email."));
 			gtk_label_set_markup(remmina_bug_report_dialog->bug_report_submit_status_label, markup);
 			g_free(markup);
 			g_free(email_text);
@@ -184,7 +184,7 @@ void remmina_bug_report_dialog_on_action_submit(GSimpleAction *action, GVariant 
 			gchar *check_for_domain = strtok_r(NULL, "", &save_ptr);
 			if (check_for_at_symbol == NULL || check_for_dot == NULL || check_for_domain == NULL) {
 				REMMINA_DEBUG("Text in email entry of bug report data is not a valid email, no request is sent");
-				gchar *markup = RED_TEXT("Failure: A valid email is required. Email is missing a prefix or domain.");
+				gchar *markup = RED_TEXT(_("Failure: A valid email is required. Email is missing a prefix or domain."));
 				gtk_label_set_markup(remmina_bug_report_dialog->bug_report_submit_status_label, markup);
 				g_free(markup);
 				g_free(email_text);
@@ -192,7 +192,7 @@ void remmina_bug_report_dialog_on_action_submit(GSimpleAction *action, GVariant 
 				return;
 			} else if (strpbrk(check_for_at_symbol, "@.") != NULL || strpbrk(check_for_dot, "@.") != NULL || strpbrk(check_for_domain, "@.") != NULL) {
 				REMMINA_DEBUG("Text in email entry of bug report data is not a valid email, no request is sent");
-				gchar *markup = RED_TEXT("Failure: A valid email is required. Email contains extra @ and . characters.");
+				gchar *markup = RED_TEXT(_("Failure: A valid email is required. Email contains extra @ and . characters."));
 				gtk_label_set_markup(remmina_bug_report_dialog->bug_report_submit_status_label, markup);
 				g_free(markup);
 				g_free(email_text);
@@ -203,7 +203,7 @@ void remmina_bug_report_dialog_on_action_submit(GSimpleAction *action, GVariant 
 		g_free(email_text);
 		if (strcmp(json_object_get_string_member(json_node_get_object(bug_report_data), "Bug_Title"), "") == 0) {
 			REMMINA_DEBUG("No text in bug title entry of bug report data, no request is sent");
-			gchar *markup = RED_TEXT("Failure: Bug Title is required. Please enter a Bug Title.");
+			gchar *markup = RED_TEXT(_("Failure: Bug Title is required. Please enter a Bug Title."));
 			gtk_label_set_markup(remmina_bug_report_dialog->bug_report_submit_status_label, markup);
 			g_free(markup);
 			json_node_unref(bug_report_data);
@@ -211,7 +211,7 @@ void remmina_bug_report_dialog_on_action_submit(GSimpleAction *action, GVariant 
 		} else if (strcmp(json_object_get_string_member(json_node_get_object(bug_report_data), "Bug_Description"), "") == 0 || 
 				strcmp(json_object_get_string_member(json_node_get_object(bug_report_data), "Bug_Description"), bug_report_preview_text_md) == 0) {
 			REMMINA_DEBUG("No text in bug description of bug report data, no request is sent");
-			gchar *markup = RED_TEXT("Failure: Bug Description is required. Please fill out the template.");
+			gchar *markup = RED_TEXT(_("Failure: Bug Description is required. Please fill out the template."));
 			gtk_label_set_markup(remmina_bug_report_dialog->bug_report_submit_status_label, markup);
 			g_free(markup);
 			json_node_unref(bug_report_data);

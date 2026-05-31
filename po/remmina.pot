@@ -4980,3 +4980,124 @@ msgstr ""
 #: data/ui/remmina_mpc.glade:588
 msgid "<span weight='bold' size='larger'>Multi Password Changer</span>"
 msgstr ""
+
+#: src/remmina_ssh.c:773
+msgid "Password is null"
+msgstr ""
+
+#: src/remmina_ssh.c:1712
+#, c-format
+msgid "Internal error in %s: is_tunnel and tunnel_entrance != NULL"
+msgstr ""
+
+#: src/remmina_ssh.c:1717
+#, c-format
+msgid "Internal error in %s: is_tunnel == false and tunnel_entrance == NULL"
+msgstr ""
+
+#: src/remmina_ssh.c:1906
+#, c-format
+msgid "Could not resolve hostname %s to IPv6"
+msgstr ""
+
+#: src/remmina_ssh.c:1937
+#, c-format
+msgid "Could not resolve hostname %s to IPv4"
+msgstr ""
+
+#: src/remmina_ssh.c:1952
+#, c-format
+msgid "Error connecting to %s:%d "
+msgstr ""
+
+#: src/remmina_ssh.c:2353
+msgid "Local socket not accepted"
+msgstr ""
+
+#: src/remmina_curl_connector.c:181
+msgid "Tip of the Day"
+msgstr ""
+
+#: src/remmina_curl_connector.c:190
+msgid "NEWS"
+msgstr ""
+
+#: src/remmina_plugin_manager.c:760 src/remmina_plugin_manager.c:1350
+#: src/remmina_plugin_manager.c:1426
+msgid "Installed"
+msgstr ""
+
+#: src/remmina_plugin_manager.c:773 src/remmina_plugin_manager.c:1425
+msgid "Available"
+msgstr ""
+
+#: src/remmina_plugin_manager.c:1180
+msgid ""
+"Plugin download successful! Reboot may be needed in order to apply changes.\n"
+msgstr ""
+
+#: src/remmina_plugin_manager.c:1184
+msgid ""
+"Plugin download partially successful! Reboot may be needed in order to apply "
+"changes.\n"
+msgstr ""
+
+#: src/remmina_plugin_manager.c:1188
+msgid "Plugin download failed.\n"
+msgstr ""
+
+#: src/remmina_plugin_manager.c:1384
+msgid "No plugins selected for download\n"
+msgstr ""
+
+#: src/remmina_bug_report.c:149
+msgid "Sending Bug Report..."
+msgstr ""
+
+#: src/remmina_bug_report.c:158
+msgid "Failure: Unable to generate bug report message. Please try again."
+msgstr ""
+
+#: src/remmina_bug_report.c:165
+msgid "Failure: Name/Username is required. Please enter a Name/Username."
+msgstr ""
+
+#: src/remmina_bug_report.c:174
+msgid "Failure: Email is required. Please enter an email."
+msgstr ""
+
+#: src/remmina_bug_report.c:187
+msgid ""
+"Failure: A valid email is required. Email is missing a prefix or domain."
+msgstr ""
+
+#: src/remmina_bug_report.c:195
+msgid ""
+"Failure: A valid email is required. Email contains extra @ and . characters."
+msgstr ""
+
+#: src/remmina_bug_report.c:206
+msgid "Failure: Bug Title is required. Please enter a Bug Title."
+msgstr ""
+
+#: src/remmina_bug_report.c:214
+msgid "Failure: Bug Description is required. Please fill out the template."
+msgstr ""
+
+#: src/remmina_file_editor.c:202
+msgid "Error"
+msgstr ""
+
+#: src/remmina_file_editor.c:675
+msgid "Assistance file"
+msgstr ""
+
+#: src/remmina_file_editor.c:691
+msgid "Assistance Password"
+msgstr ""
+
+#: src/remmina_file_editor.c:1443
+msgid ""
+"* Local commands may not function properly if run in a sandboxed environment "
+"*"
+msgstr ""

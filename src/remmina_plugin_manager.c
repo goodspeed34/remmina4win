@@ -757,7 +757,7 @@ static gboolean remmina_plugin_manager_show_for_each(RemminaPlugin *plugin, GtkL
 
 	gtk_list_store_append(store, &iter);
 	gtk_list_store_set(store, &iter, 0, FALSE, 1, plugin->name, 2, _(remmina_plugin_type_name[plugin->type]), 3,
-		g_dgettext(plugin->domain, plugin->description), 4, "Installed", 5, plugin->version, -1);
+		g_dgettext(plugin->domain, plugin->description), 4, _("Installed"), 5, plugin->version, -1);
 	
 	return FALSE;
 }
@@ -770,7 +770,7 @@ static gboolean remmina_plugin_manager_show_for_each_available(RemminaPlugin *pl
 	gtk_list_store_append(store, &iter);
 
 	gtk_list_store_set(store, &iter, 0, FALSE, 1, plugin->name, 2, _(remmina_plugin_type_name[plugin->type]), 3,
-		g_dgettext(plugin->domain, plugin->description), 4, "Available", 5, plugin->version, -1);
+		g_dgettext(plugin->domain, plugin->description), 4, _("Available"), 5, plugin->version, -1);
 		
 	return FALSE;
 }
@@ -1177,15 +1177,15 @@ gboolean remmina_plugin_manager_download_plugins(gpointer user_data)
 		if (remmina_plugin_window != NULL && remmina_plugin_signal_data != NULL && remmina_plugin_signal_data->downloading == TRUE){
 			if(success_count == data_array->len)
 			{
-				remmina_plugin_manager_download_result_dialog(remmina_plugin_window, "Plugin download successful! Reboot may be needed in order to apply changes.\n");
+				remmina_plugin_manager_download_result_dialog(remmina_plugin_window, _("Plugin download successful! Reboot may be needed in order to apply changes.\n"));
 			}
 			else if((success_count < data_array->len) && (success_count != 0))
 			{
-				remmina_plugin_manager_download_result_dialog(remmina_plugin_window, "Plugin download partially successful! Reboot may be needed in order to apply changes.\n");
+				remmina_plugin_manager_download_result_dialog(remmina_plugin_window, _("Plugin download partially successful! Reboot may be needed in order to apply changes.\n"));
 			}
 			else
 			{
-				remmina_plugin_manager_download_result_dialog(remmina_plugin_window, "Plugin download failed.\n");
+				remmina_plugin_manager_download_result_dialog(remmina_plugin_window, _("Plugin download failed.\n"));
 			}
 			
 		}
@@ -1347,7 +1347,7 @@ void remmina_plugin_manager_on_response(GtkDialog * dialog, gint response_id, gp
 				gtk_tree_model_get(GTK_TREE_MODEL(store), &iter, 4, &available, -1);
 
 				if(value){
-					if(g_strcmp0(available, "Installed") == 0){
+					if(g_strcmp0(available, _("Installed")) == 0){
 						REMMINA_DEBUG("%s is already installed", name);
 					}
 					else{
@@ -1381,7 +1381,7 @@ void remmina_plugin_manager_on_response(GtkDialog * dialog, gint response_id, gp
 		remmina_plugin_window = NULL;
 	}
 	if (found == FALSE){
-		remmina_plugin_manager_download_result_dialog(remmina_plugin_window, "No plugins selected for download\n");
+		remmina_plugin_manager_download_result_dialog(remmina_plugin_window, _("No plugins selected for download\n"));
 	}
 }
 
@@ -1422,8 +1422,8 @@ void remmina_plugin_manager_show(GtkWindow *parent)
 		gtk_container_add(GTK_CONTAINER(scrolledwindow), tree_box);
 
 		gtk_box_pack_end(GTK_BOX(tree_box), available_tree, TRUE, TRUE, 0);
-		GtkLabel *label_available = (GtkLabel*)gtk_label_new("Available");
-		GtkLabel *label_installed = (GtkLabel*)gtk_label_new("Installed");
+		GtkLabel *label_available = (GtkLabel*)gtk_label_new(_("Available"));
+		GtkLabel *label_installed = (GtkLabel*)gtk_label_new(_("Installed"));
 		gtk_widget_set_halign(GTK_WIDGET(label_available), GTK_ALIGN_START);
 		gtk_widget_set_halign(GTK_WIDGET(label_installed), GTK_ALIGN_START);
 		gtk_box_pack_end(GTK_BOX(tree_box), GTK_WIDGET(label_available), TRUE, TRUE, 1);
