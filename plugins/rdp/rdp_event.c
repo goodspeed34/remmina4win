@@ -412,7 +412,8 @@ static gboolean remmina_rdp_event_delayed_monitor_layout(RemminaProtocolWidget *
 	rfi->delayed_monitor_layout_handler = 0;
 	gint gpwidth, gpheight, prevwidth, prevheight;
 
-	gchar *monitorids = NULL;
+	///pass monitorids in so the refresh keeps the same monitors
+	gchar *monitorids = g_strdup(remmina_plugin_service->file_get_string(remminafile, "monitorids"));
 	guint32 maxwidth = 0;
 	guint32 maxheight = 0;
 

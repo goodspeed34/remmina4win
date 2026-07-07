@@ -113,7 +113,7 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 			snprintf(itoc, sizeof(itoc), "%d", i);
 			if (remmina_rdp_utils_strpos(*monitorids, itoc) < 0 ) {
 				REMMINA_PLUGIN_DEBUG("Monitor n %d it's out of the provided list", i);
-				index += 1;
+				// don't bump index here, or we emit a bogus extra monitor
 				continue;
 			}
 		}
@@ -121,11 +121,9 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 		monitor = gdk_display_get_monitor(display, i);
 		if (monitor == NULL) {
 			REMMINA_PLUGIN_DEBUG("Monitor n %d does not exist or is not active", i);
-			index +=1;
 			continue;
 		}
 
-		monitor = gdk_display_get_monitor(display, index);
 		current = &rdp_monitors[index];
 		REMMINA_PLUGIN_DEBUG("Monitor n %d", index);
 		/* If the desktop env in use doesn't have the working area concept
@@ -231,5 +229,7 @@ rdpMonitor* srdp_monitors;
 	*maxwidth = destgeom.width;
 	*maxheight = destgeom.height;
 	REMMINA_PLUGIN_DEBUG("maxw and maxh: %ux%u", *maxwidth, *maxheight);
+	// free incoming list before overwriting it
+	g_free(*monitorids);
 	*monitorids = g_strdup(buffer);
 }
