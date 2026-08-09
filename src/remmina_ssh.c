@@ -767,7 +767,7 @@ remmina_ssh_auth_password(RemminaSSH *ssh)
 		return REMMINA_SSH_AUTH_SUCCESS;
 	}
 	if (ssh->password == NULL) {
-		remmina_ssh_set_error(ssh, "Password is null");
+		remmina_ssh_set_error(ssh, _("Password is null"));
 		REMMINA_DEBUG("Password is null, returning");
 		return REMMINA_SSH_AUTH_AUTHFAILED_RETRY_AFTER_PROMPT;
 	}
@@ -1706,12 +1706,12 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 
 	/* Tunnel sanity checks */
 	if (ssh->is_tunnel && ssh->tunnel_entrance_host != NULL) {
-		ssh->error = g_strdup_printf("Internal error in %s: is_tunnel and tunnel_entrance != NULL", __func__);
+		ssh->error = g_strdup_printf(_("Internal error in %s: is_tunnel and tunnel_entrance != NULL"), __func__);
 		REMMINA_DEBUG(ssh->error);
 		return FALSE;
 	}
 	if (!ssh->is_tunnel && ssh->tunnel_entrance_host == NULL) {
-		ssh->error = g_strdup_printf("Internal error in %s: is_tunnel == false and tunnel_entrance == NULL", __func__);
+		ssh->error = g_strdup_printf(_("Internal error in %s: is_tunnel == false and tunnel_entrance == NULL"), __func__);
 		REMMINA_DEBUG(ssh->error);
 		return FALSE;
 	}
@@ -1900,7 +1900,7 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 		hints.ai_family = AF_INET6;
 		hints.ai_socktype = SOCK_STREAM;
 		if ((getaddrinfo(hostname, NULL, &hints, &aitop)) != 0) {
-			ssh->error = g_strdup_printf("Could not resolve hostname %s to IPv6", hostname);
+			ssh->error = g_strdup_printf(_("Could not resolve hostname %s to IPv6"), hostname);
 			REMMINA_DEBUG(ssh->error);
 		}
 		else {
@@ -1931,7 +1931,7 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 			hints.ai_family = AF_INET;
 			hints.ai_socktype = SOCK_STREAM;
 			if ((getaddrinfo(hostname, NULL, &hints, &aitop)) != 0) {
-				ssh->error = g_strdup_printf("Could not resolve hostname %s to IPv4", hostname);
+				ssh->error = g_strdup_printf(_("Could not resolve hostname %s to IPv4"), hostname);
 				REMMINA_DEBUG(ssh->error);
 				return FALSE;
 			}
@@ -1946,7 +1946,7 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 					REMMINA_DEBUG("Setting SSH_OPTIONS_HOST to IPv4 %s", ipstr);
 					if (ssh_connect(ssh->session)) {
 						ssh_disconnect(ssh->session);
-						ssh->error = g_strdup_printf("Error connecting to %s:%d ", hostname, set_port);
+						ssh->error = g_strdup_printf(_("Error connecting to %s:%d "), hostname, set_port);
 						REMMINA_DEBUG("IPv4 session failed");
 					} else {
 						success = 1;
@@ -2348,7 +2348,7 @@ remmina_ssh_tunnel_accept_local_connection(RemminaSSHTunnel *tunnel, gboolean bl
 	if (sock < 0) {
 		if (blocking) {
 			g_free(REMMINA_SSH(tunnel)->error);
-			REMMINA_SSH(tunnel)->error = g_strdup("Local socket not accepted");
+			REMMINA_SSH(tunnel)->error = g_strdup(_("Local socket not accepted"));
 		}
 	}
 

@@ -136,14 +136,8 @@ snap:build:
     - "./*.snap"
     - "./remmina_*.txt"
     expire_in: 10 days
-  only:
-    refs:
-    - tags
-    - merge_requests
-    - web
-  except:
-    refs:
-      - schedules
+  rules:
+    - if: '$LAUNCHPAD_CREDENTIALS_ACCESS_TOKEN && $LAUNCHPAD_CREDENTIALS_ACCESS_SECRET && ($CI_COMMIT_TAG || $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web")'
 trigger_build:
   stage: build
   before_script:

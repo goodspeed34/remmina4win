@@ -199,7 +199,7 @@ static void remmina_file_editor_show_validation_error_popup(RemminaFileEditor * 
 	gtk_window_set_decorated(err_window, FALSE);
 	gtk_window_set_type_hint(err_window, GDK_WINDOW_TYPE_HINT_TOOLTIP);
 	gtk_window_set_default_size(err_window, widget_width, widget_height);
-	gtk_window_set_title(err_window, "Error");
+	gtk_window_set_title(err_window, _("Error"));
 	gtk_window_set_resizable(err_window, TRUE);
 
 	// Move err_window under failed_widget
@@ -672,7 +672,7 @@ static void remmina_file_editor_create_assistance(RemminaFileEditor *gfe, const 
 	g_signal_connect(widget, "toggled", G_CALLBACK(remmina_file_editor_assistance_enabled_check_on_toggled), gfe);
 
 
-	widget = gtk_label_new("Assistance file");
+	widget = gtk_label_new(_("Assistance file"));
 	gtk_widget_set_halign(widget, GTK_ALIGN_END);
 	gtk_widget_show(widget);
 	gtk_grid_attach(GTK_GRID(grid), widget, 0, row+1, 1, 1);
@@ -688,7 +688,7 @@ static void remmina_file_editor_create_assistance(RemminaFileEditor *gfe, const 
 	gtk_grid_attach(GTK_GRID(grid), widget, 1, row+1, 1, 1);
 	gfe->priv->assistance_file = widget;
 
-	widget = gtk_label_new("Assistance Password");
+	widget = gtk_label_new(_("Assistance Password"));
 	gtk_widget_set_halign(widget, GTK_ALIGN_END);
 	gtk_widget_show(widget);
 	gtk_grid_attach(GTK_GRID(grid), widget, 0, row+2, 1, 1);
@@ -1440,7 +1440,7 @@ static void remmina_file_editor_create_behavior_tab(RemminaFileEditor *gfe)
 	gtk_widget_show(widget);
 	gtk_widget_set_halign(GTK_WIDGET(widget), GTK_ALIGN_START);
 	gtk_widget_set_valign(GTK_WIDGET(widget), GTK_ALIGN_CENTER);
-	gtk_label_set_text(GTK_LABEL(widget), "* Local commands may not function properly if run in a sandboxed environment *");
+	gtk_label_set_text(GTK_LABEL(widget), _("* Local commands may not function properly if run in a sandboxed environment *"));
 	gtk_grid_attach(GTK_GRID(grid), widget, 0, 2, 2, 2);
 
 	/* PRE connection command */

@@ -34,6 +34,7 @@
  */
 
 #include <curl/curl.h>
+#include <glib/gi18n.h>
 #include <gtk/gtk.h>
 #include <json-glib/json-glib.h>
 
@@ -177,7 +178,7 @@ static void handle_resp(struct curl_msg * message){
 				return;
 			}
 			message->info_string= g_strdup(json_tip_string);
-			message->title_string= g_strdup("Tip of the Day");
+			message->title_string= g_strdup(_("Tip of the Day"));
 			g_idle_add(remmina_info_show_response, message);
 		}
 		else if (to_show == ShowNews) {
@@ -186,7 +187,7 @@ static void handle_resp(struct curl_msg * message){
 				return;
 			}
 			message->info_string= g_strdup(json_news_string);
-			message->title_string= g_strdup("NEWS");
+			message->title_string= g_strdup(_("NEWS"));
 			g_idle_add(remmina_info_show_response, message);
 		}
 

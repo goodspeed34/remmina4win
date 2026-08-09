@@ -145,7 +145,7 @@ msgstr ""
 "commutateur.\n"
 "Le bouton « stats » (Ctrl + T) permet de récupérer les informations système "
 "que vous pourriez vouloir fournir lors d’un rapport de bogue.\n"
-"Pour plus d'informations sur le débogage de Remmina sont disponibles sur "
+"Vous trouverez plus d’informations sur le débogage de Remmina sur "
 "https://gitlab.com/Remmina/Remmina/-/wikis/Usage/Remmina-debugging\n"
 
 #: src/remmina_key_chooser.h:40
@@ -200,7 +200,7 @@ msgstr "Nouvelle connexion"
 #: src/remmina_public.c:343
 #, c-format
 msgid "Address is too long for UNIX socket_path: %s"
-msgstr "Le chemin d’accès du socket UNIX est trop long : %s"
+msgstr "Le chemin d’accès du socket UNIX est trop long : %s"
 
 #: src/remmina_public.c:352
 #, c-format
@@ -670,7 +670,7 @@ msgstr "Authentification SSH par saisie interactive impossible. %s"
 #: src/remmina_ssh.c:1334
 #, c-format
 msgid "Could not authenticate with automatic public SSH key. %s"
-msgstr "Échec d'authentification automatique SSH par clef publique. %s"
+msgstr "Échec d’authentification automatique SSH par clef publique. %s"
 
 #. TRANSLATORS: The placeholder %s is an error message
 #: src/remmina_ssh.c:1441
@@ -1402,7 +1402,7 @@ msgstr "Mode assistance"
 
 #: src/remmina_file_editor.c:957
 msgid "Save to..."
-msgstr "Enregistrer vers..."
+msgstr "Enregistrer vers…"
 
 #: src/remmina_file_editor.c:958
 msgid "Save"
@@ -1503,11 +1503,11 @@ msgid ""
 "<-l user localhost> would not set localhost as there is no flag"
 msgstr ""
 "Écrase toutes les autres options\n"
-"Toutes les options ne sont peut-être pas supportées\n"
-"Accepter seulement les paires paramètre/argument\n"
-"Example : <-l utilisateur -p port>\n"
-"<-l utilisateur localhost> ne définirait pas localhost car il n'y a pas le "
-"paramètre -p"
+"Certaines options peuvent ne pas être prises en charge\n"
+"N’accepte que les paires option/argument\n"
+"Exemple : <-l utilisateur -p port>\n"
+"<-l utilisateur localhost> ne définirait pas localhost, car aucune option "
+"n’est indiquée"
 
 #: src/remmina_file_editor.c:1559 plugins/rdp/rdp_plugin.c:3286
 msgid "Start-up path"
@@ -2400,7 +2400,7 @@ msgstr "Statut"
 
 #: plugins/x2go/x2go_plugin.c:476
 msgid "Session ID"
-msgstr "Identiant de session"
+msgstr "Identifiant de session"
 
 #: plugins/x2go/x2go_plugin.c:477
 msgid "Create date"
@@ -2546,7 +2546,7 @@ msgstr ""
 msgid ""
 "An unknown error occurred while trying to start PyHoca-CLI. Exit code: %i"
 msgstr ""
-"Une erreur inconnue s'est produite lors de la tentative de démarrage de "
+"Une erreur inconnue s’est produite lors de la tentative de démarrage de "
 "PyHoca-CLI. Code de sortie : %i"
 
 #: plugins/x2go/x2go_plugin.c:955
@@ -2555,7 +2555,7 @@ msgid ""
 "An unknown error occurred while trying to start PyHoca-CLI. Exit code: %i. "
 "Error: '%s'"
 msgstr ""
-"Une erreur inconnue s'est produite lors de la tentative de démarrage de "
+"Une erreur inconnue s’est produite lors de la tentative de démarrage de "
 "PyHoca-CLI. Code de sortie : %i. Erreur : « %s »"
 
 #: plugins/x2go/x2go_plugin.c:999
@@ -2588,7 +2588,7 @@ msgstr ""
 
 #: plugins/x2go/x2go_plugin.c:1235
 msgid "An error occurred."
-msgstr "Une erreur s'est produite."
+msgstr "Une erreur s’est produite."
 
 #: plugins/x2go/x2go_plugin.c:1330 plugins/x2go/x2go_plugin.c:1345
 msgid "Could not get session ID from session chooser dialog."
@@ -2640,7 +2640,7 @@ msgstr "Impossible d’enregistrer un nom d’utilisateur vide !"
 
 #: plugins/x2go/x2go_plugin.c:1664
 msgid "Could not save new credentials."
-msgstr "Impossible d’enregistrer les nouvelles informations d’dentification."
+msgstr "Impossible d’enregistrer les nouvelles informations d’identification."
 
 #: plugins/x2go/x2go_plugin.c:1667
 msgid ""
@@ -3026,7 +3026,7 @@ msgstr "Déconnecté de %s via RDP"
 
 #: plugins/rdp/rdp_plugin.c:2556
 msgid "Could not authenticate using smartcard."
-msgstr "Échec d'authentification par carte à puce."
+msgstr "Échec d’authentification par carte à puce."
 
 #: plugins/rdp/rdp_plugin.c:2566
 #, c-format
@@ -3360,7 +3360,7 @@ msgid ""
 "  • sys:oss,dev:1,format:1\n"
 "  • sys:alsa"
 msgstr ""
-"Options de redirection de l’entrée audio :\n"
+"Options de redirection de l’entrée audio :\n"
 "  • [sys:<sys>,][dev:<dev>,][format:<format>,][rate:<fréq>,]\n"
 "    [channel:<canal>] entrée audio (microphone)\n"
 "  • sys:pulse\n"
@@ -3378,7 +3378,7 @@ msgid ""
 "  • sys:oss,dev:1,format:1\n"
 "  • sys:alsa"
 msgstr ""
-"Options de redirection de la sortie audio :\n"
+"Options de redirection de la sortie audio :\n"
 "  • [sys:<sys>,][dev:<dev>,][format:<format>,][rate:<fréq>,]\n"
 "    [channel:<canal>] sortie audio\n"
 "  • sys:pulse\n"
@@ -3481,7 +3481,7 @@ msgstr "Hachage du mot de passe du mode admin restreint"
 
 #: plugins/rdp/rdp_plugin.c:3243
 msgid "Use a smartcard for logon"
-msgstr "Utiliser une carte à puce pour l'authentification"
+msgstr "Utiliser une carte à puce pour l’authentification"
 
 #: plugins/rdp/rdp_plugin.c:3244
 msgid "Smartcard PIN"
@@ -3796,7 +3796,7 @@ msgstr "Mettre à jour le tampon vidéo quand la fenêtre est masquée"
 
 #: plugins/rdp/rdp_plugin.c:3334
 msgid "Allow sending empty password"
-msgstr "Autoriser l'envoi de mot de passe vide"
+msgstr "Autoriser l’envoi de mot de passe vide"
 
 #: plugins/rdp/rdp_plugin.c:3360
 msgid "RDP - Remote Desktop Protocol"
@@ -3923,7 +3923,7 @@ msgstr "Paramètres généraux"
 
 #: plugins/rdp/rdp_settings.c:723
 msgid "Auth settings"
-msgstr "Paramètres d'authentification"
+msgstr "Paramètres d’authentification"
 
 #: plugins/rdp/rdp_settings.c:730
 msgid "FreeRDP auth-pkg-list"
@@ -3932,8 +3932,8 @@ msgstr "Authentification compatible FreeRDP auth-pkg-list"
 #: plugins/rdp/rdp_settings.c:743
 msgid "Authentication package filter(comma-separated list, use '!' to exclude)"
 msgstr ""
-"Filtre de méthode d'authentification (liste séparée par des virgules, "
-"utiliser '!' pour exclure)"
+"Filtre de méthode d’authentification (liste séparée par des virgules, "
+"utilisez « ! » pour exclure)"
 
 #: plugins/tool_hello_world/plugin_config.h:40
 msgid "Hello, World!"
@@ -4047,11 +4047,11 @@ msgstr ""
 
 #: plugins/gvnc/gvnc_plugin.c:858
 msgid "Send Ctrl+Alt+_Del"
-msgstr "Envoyer un Ctrl + Alt + Suppr"
+msgstr "Envoyer un Ctrl + Alt + _Suppr"
 
 #: plugins/gvnc/gvnc_plugin.c:859
 msgid "Send Ctrl+Alt+_Backspace"
-msgstr "Envoyer un Ctrl + Alt + Retour arrière"
+msgstr "Envoyer un Ctrl + Alt + _Retour arrière"
 
 #: plugins/gvnc/gvnc_plugin.c:860
 msgid "Send Ctrl+Alt+_F1"
@@ -4210,7 +4210,7 @@ msgstr "La connexion a été rejetée."
 #: plugins/vnc/vnc_plugin.c:987
 #, c-format
 msgid "The VNC server requested an unknown authentication method. %s"
-msgstr "Le serveur VNC a demandé une methode d’authentification inconnue. %s"
+msgstr "Le serveur VNC a demandé une méthode d’authentification inconnue. %s"
 
 #: plugins/vnc/vnc_plugin.c:989
 msgid "Please retry after turning on encryption for this profile."
@@ -4265,8 +4265,9 @@ msgstr ""
 "    p. ex. 8888 ;\n"
 "  • depuis le client VNC distant, vous pourrez vous connecter à Remmina,\n"
 "    p. ex. avec x11vnc :\n"
-"    x11vnc -display :0 -connect 192.168.1.36:8888\n"
-"  • Pensez à votre pare-feu/Port-Forward de routeur/box"
+"    x11vnc -display :0 -connect 192.168.1.36:8888\n"
+"  • Pensez à configurer votre pare-feu ou la redirection de port de votre "
+"routeur/box"
 
 #: plugins/vnc/vnc_plugin.c:2109
 msgid ""
@@ -4276,11 +4277,11 @@ msgid ""
 "  • 16:9 corresponds roughly to 1.7777, 4:3 corresponds roughly to 1.333\n"
 "  • The default value of 0 does not enforce any aspect ratio"
 msgstr ""
-"Verrouiller le rapport d'aspect en mode résolution dynamique :\n"
+"Verrouiller le rapport largeur/hauteur en mode résolution dynamique :\n"
 "\n"
-"    • Entrez un rapport d'aspect sous forme décimale, p.ex. 1.778\n"
-"    • 16:9 correspond environ à 1,7778. 4:3 correspond environ à 1,333\n"
-"    • La valeur par défaut 0 ne force aucun rapport d'aspect"
+"    • Entrez le rapport largeur/hauteur sous forme décimale, p. ex. 1,778\n"
+"    • 16:9 correspond environ à 1,7778, et 4:3 à environ 1,333\n"
+"    • La valeur par défaut 0 n’impose aucun rapport largeur/hauteur"
 
 #: plugins/vnc/vnc_plugin.c:2116
 msgid ""
@@ -4296,13 +4297,13 @@ msgid ""
 msgstr ""
 "Remplacer la qualité d’encodage VNC prédéfinie :\n"
 "\n"
-"   • « Mauvaise (la plus rapide) », définit l’encodage à « copyrect zlib "
-"hextile raw » ;\n"
-"   • « Moyenne », définit l’encodage à « tight zrle ultra copyrect hextile "
+"   • « Mauvaise (la plus rapide) » définit l’encodage à « copyrect zlib "
+"hextile raw » ;\n"
+"   • « Moyenne » définit l’encodage à « tight zrle ultra copyrect hextile "
 "zlib corre rre raw » ;\n"
-"   • « Bonne », définit l’encodage à « tight zrle ultra copyrect hextile "
+"   • « Bonne » définit l’encodage à « tight zrle ultra copyrect hextile "
 "zlib corre rre raw » ;\n"
-"   • « Excellente (le plus lent) », définit l’encodage à « copyrect zrle "
+"   • « Excellente (la plus lente) » définit l’encodage à « copyrect zrle "
 "ultra zlib hextile corre rre raw »"
 
 #: plugins/vnc/vnc_plugin.c:2125
@@ -4311,8 +4312,8 @@ msgid ""
 "  • This timeout controls how long the client will try to contact the server "
 "before dropping the connection"
 msgstr ""
-"Temporisation d'attente VNC en secondes\n"
-"  • Au-delà, le client abandonne sa tentative de connection au serveur"
+"Temporisation d’attente VNC en secondes\n"
+"  • Au-delà, le client abandonne sa tentative de connexion au serveur"
 
 #: plugins/vnc/vnc_plugin.c:2149
 msgid "Repeater"
@@ -4328,7 +4329,7 @@ msgstr "Remplacer la qualité d’encodage VNC prédéfinie"
 
 #: plugins/vnc/vnc_plugin.c:2182
 msgid "Dynamic resolution enforced aspect ratio"
-msgstr "Rapport d'aspect forcé selon résolution dynamique"
+msgstr "Rapport largeur/hauteur forcé par la résolution dynamique"
 
 #: plugins/vnc/vnc_plugin.c:2184
 msgid "TCP_USER_TIMEOUT length (seconds)"
@@ -4358,7 +4359,7 @@ msgstr "Désactiver le chiffrement"
 
 #: plugins/vnc/vnc_plugin.c:2195
 msgid "Close on connection failure"
-msgstr "Fermer en cas d'échec de connexion"
+msgstr "Fermer en cas d’échec de connexion"
 
 #: plugins/vnc/vnc_plugin.c:2207
 msgid "Open Chat…"
@@ -4700,7 +4701,7 @@ msgstr "Affichage de la barre d’outils"
 
 #: data/ui/remmina_preferences.glade:792
 msgid "Fullscreen toolbar delay (in seconds)"
-msgstr "Délai d'affichage de la barre d’outils (secondes)"
+msgstr "Délai d’affichage de la barre d’outils (secondes)"
 
 #: data/ui/remmina_preferences.glade:816
 msgid "Hide the search bar shown in the main window"
@@ -4740,7 +4741,7 @@ msgstr "Ajouter une colonne affichant les notes associées à une connexion."
 
 #: data/ui/remmina_preferences.glade:866
 msgid "Display message prompts on the left side of the screen"
-msgstr "Demandes de saisie sur la gauche de l'écran"
+msgstr "Demandes de saisie à gauche de l’écran"
 
 #: data/ui/remmina_preferences.glade:883
 msgid "If supported, launch in fullscreen by default"
@@ -4752,7 +4753,7 @@ msgstr "Lancer par défaut en mode résolution dynamique, si possible"
 
 #: data/ui/remmina_preferences.glade:917
 msgid "Multimonitor: performs adjustments on the toolbar position"
-msgstr "Multi-écran : ajustements à la position de la barre d'outils"
+msgstr "Multi-écran : ajustements de la position de la barre d’outils"
 
 #: data/ui/remmina_preferences.glade:941
 msgid "“Grab all keyboard events” status colour"
@@ -5501,6 +5502,144 @@ msgid "<span weight='bold' size='larger'>Multi Password Changer</span>"
 msgstr ""
 "<span weight='bold' size='larger'>Modificateur de mots de passe multiples</"
 "span>"
+
+#: src/remmina_ssh.c:773
+msgid "Password is null"
+msgstr "Le mot de passe est absent"
+
+#: src/remmina_ssh.c:1712
+#, c-format
+msgid "Internal error in %s: is_tunnel and tunnel_entrance != NULL"
+msgstr "Erreur interne dans %s : is_tunnel et tunnel_entrance != NULL"
+
+#: src/remmina_ssh.c:1717
+#, c-format
+msgid "Internal error in %s: is_tunnel == false and tunnel_entrance == NULL"
+msgstr "Erreur interne dans %s : is_tunnel == false et tunnel_entrance == NULL"
+
+#: src/remmina_ssh.c:1906
+#, c-format
+msgid "Could not resolve hostname %s to IPv6"
+msgstr "Impossible de résoudre le nom d’hôte %s en IPv6"
+
+#: src/remmina_ssh.c:1937
+#, c-format
+msgid "Could not resolve hostname %s to IPv4"
+msgstr "Impossible de résoudre le nom d’hôte %s en IPv4"
+
+#: src/remmina_ssh.c:1952
+#, c-format
+msgid "Error connecting to %s:%d "
+msgstr "Erreur de connexion à %s:%d "
+
+#: src/remmina_ssh.c:2353
+msgid "Local socket not accepted"
+msgstr "Le socket local n’a pas été accepté"
+
+#: src/remmina_curl_connector.c:181
+msgid "Tip of the Day"
+msgstr "Astuce du jour"
+
+#: src/remmina_curl_connector.c:190
+msgid "NEWS"
+msgstr "Actualités"
+
+#: src/remmina_plugin_manager.c:760 src/remmina_plugin_manager.c:1350
+#: src/remmina_plugin_manager.c:1426
+msgid "Installed"
+msgstr "Installé"
+
+#: src/remmina_plugin_manager.c:773 src/remmina_plugin_manager.c:1425
+msgid "Available"
+msgstr "Disponible"
+
+#: src/remmina_plugin_manager.c:1180
+msgid ""
+"Plugin download successful! Reboot may be needed in order to apply changes.\n"
+msgstr ""
+"Téléchargement du greffon réussi ! Il peut être nécessaire de redémarrer "
+"pour appliquer les changements.\n"
+
+#: src/remmina_plugin_manager.c:1184
+msgid ""
+"Plugin download partially successful! Reboot may be needed in order to apply "
+"changes.\n"
+msgstr ""
+"Téléchargement du greffon partiellement réussi ! Il peut être nécessaire de "
+"redémarrer pour appliquer les changements.\n"
+
+#: src/remmina_plugin_manager.c:1188
+msgid "Plugin download failed.\n"
+msgstr "Échec du téléchargement du greffon.\n"
+
+#: src/remmina_plugin_manager.c:1384
+msgid "No plugins selected for download\n"
+msgstr "Aucun greffon sélectionné pour le téléchargement\n"
+
+#: src/remmina_bug_report.c:149
+msgid "Sending Bug Report..."
+msgstr "Envoi du rapport de bogue…"
+
+#: src/remmina_bug_report.c:158
+msgid "Failure: Unable to generate bug report message. Please try again."
+msgstr ""
+"Échec : impossible de générer le message de rapport de bogue. Veuillez "
+"réessayer."
+
+#: src/remmina_bug_report.c:165
+msgid "Failure: Name/Username is required. Please enter a Name/Username."
+msgstr ""
+"Échec : le nom ou le nom d’utilisateur est obligatoire. Veuillez saisir un "
+"nom ou un nom d’utilisateur."
+
+#: src/remmina_bug_report.c:174
+msgid "Failure: Email is required. Please enter an email."
+msgstr "Échec : le courriel est obligatoire. Veuillez saisir un courriel."
+
+#: src/remmina_bug_report.c:187
+msgid ""
+"Failure: A valid email is required. Email is missing a prefix or domain."
+msgstr ""
+"Échec : un courriel valide est obligatoire. Il manque un préfixe ou un "
+"domaine."
+
+#: src/remmina_bug_report.c:195
+msgid ""
+"Failure: A valid email is required. Email contains extra @ and . characters."
+msgstr ""
+"Échec : un courriel valide est obligatoire. Le courriel contient des "
+"caractères @ et . supplémentaires."
+
+#: src/remmina_bug_report.c:206
+msgid "Failure: Bug Title is required. Please enter a Bug Title."
+msgstr ""
+"Échec : l’intitulé du bogue est obligatoire. Veuillez saisir un intitulé."
+
+#: src/remmina_bug_report.c:214
+msgid "Failure: Bug Description is required. Please fill out the template."
+msgstr ""
+"Échec : la description du bogue est obligatoire. Veuillez compléter le "
+"modèle."
+
+#: src/remmina_file_editor.c:202
+msgid "Error"
+msgstr "Erreur"
+
+#: src/remmina_file_editor.c:675
+msgid "Assistance file"
+msgstr "Fichier d’assistance"
+
+#: src/remmina_file_editor.c:691
+msgid "Assistance Password"
+msgstr "Mot de passe d’assistance"
+
+#: src/remmina_file_editor.c:1443
+msgid ""
+"* Local commands may not function properly if run in a sandboxed environment "
+"*"
+msgstr ""
+"* Les commandes locales peuvent ne pas fonctionner correctement dans un "
+"environnement isolé *"
 
 #~ msgid "Enter TOTP/OTP/2FA code"
 #~ msgstr "Entrez le code TOTP, OTP ou 2FA"
