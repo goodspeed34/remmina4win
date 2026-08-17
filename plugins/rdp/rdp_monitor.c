@@ -100,20 +100,25 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 	
 	rdpMonitor* rdp_monitors = calloc(n_monitors + 1, sizeof(rdpMonitor));
 
-	/* we got monitorids as options */
-	if (*monitorids)
+	gchar **wanted = NULL;
+	if (*monitorids && **monitorids) {
 		has_custom_monitors = TRUE;
+		wanted = g_strsplit(*monitorids, ",", -1);
+	}
 
 	rdpMonitor* base = (rdpMonitor *)freerdp_settings_get_pointer(settings, FreeRDP_MonitorDefArray);
 	for (gint i = 0; i < n_monitors; ++i) {
 		rdpMonitor* current;
 		if (has_custom_monitors) {
-			REMMINA_PLUGIN_DEBUG("We have custom monitors");
-			gchar itoc[11];
-			snprintf(itoc, sizeof(itoc), "%d", i);
-			if (remmina_rdp_utils_strpos(*monitorids, itoc) < 0 ) {
+			gboolean in_list = FALSE;
+			for (gint w = 0; wanted[w]; w++) {
+				if (atoi(wanted[w]) == i) {
+					in_list = TRUE;
+					break;
+				}
+			}
+			if (!in_list) {
 				REMMINA_PLUGIN_DEBUG("Monitor n %d it's out of the provided list", i);
-				index += 1;
 				continue;
 			}
 		}
@@ -121,11 +126,9 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 		monitor = gdk_display_get_monitor(display, i);
 		if (monitor == NULL) {
 			REMMINA_PLUGIN_DEBUG("Monitor n %d does not exist or is not active", i);
-			index +=1;
 			continue;
 		}
 
-		monitor = gdk_display_get_monitor(display, index);
 		current = &rdp_monitors[index];
 		REMMINA_PLUGIN_DEBUG("Monitor n %d", index);
 		/* If the desktop env in use doesn't have the working area concept
@@ -182,9 +185,9 @@ void remmina_rdp_monitor_get (rfContext *rfi, gchar **monitorids, guint32 *maxwi
 		REMMINA_PLUGIN_DEBUG ("Local Y Shift: %d", freerdp_settings_get_int32(settings, FreeRDP_MonitorLocalShiftY));
 
 		if (buffer_offset == 0)
-			buffer_offset = g_sprintf(buffer + buffer_offset, "%d", i);
+			buffer_offset += g_sprintf(buffer + buffer_offset, "%d", i);
 		else
-			buffer_offset = g_sprintf(buffer + buffer_offset, ",%d", i);
+			buffer_offset += g_sprintf(buffer + buffer_offset, ",%d", i);
 		REMMINA_PLUGIN_DEBUG("Monitor IDs buffer: %s", buffer);
 		gdk_rectangle_union(&tempgeom, &geometry, &destgeom);
 		memcpy(&tempgeom, &destgeom, sizeof tempgeom);
@@ -231,5 +234,9 @@ rdpMonitor* srdp_monitors;
 	*maxwidth = destgeom.width;
 	*maxheight = destgeom.height;
 	REMMINA_PLUGIN_DEBUG("maxw and maxh: %ux%u", *maxwidth, *maxheight);
+	if (wanted)
+		g_strfreev(wanted);
+	// free incoming list before overwriting it
+	g_free(*monitorids);
 	*monitorids = g_strdup(buffer);
 }
