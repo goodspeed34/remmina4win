@@ -1528,9 +1528,7 @@ remmina_ssh_auth_gui(RemminaSSH *ssh, RemminaProtocolWidget *gp, RemminaFile *re
 
 	disablepasswordstoring = remmina_file_get_int(remminafile, "disablepasswordstoring", FALSE);
 
-
-	current_pwd = g_strdup(remmina_file_get_string(remminafile, pwdfkey));
-
+	current_pwd = remmina_file_get_secret(remminafile, pwdfkey);
 	/* Try existing password/passphrase first */
 	ret = remmina_ssh_auth(ssh, current_pwd, gp, remminafile);
 	REMMINA_DEBUG("Returned %d at 1st attempt with the following message:", ret);
@@ -1553,7 +1551,7 @@ remmina_ssh_auth_gui(RemminaSSH *ssh, RemminaProtocolWidget *gp, RemminaFile *re
 										(REMMINA_MESSAGE_PANEL_FLAG_USERNAME | REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD),
 										(ssh->is_tunnel ? _("SSH tunnel private key credentials") : _("SSH private key credentials")),
 										current_user,
-										remmina_file_get_string(remminafile, pwdfkey),
+										current_pwd,
 										NULL,
 										_("Password for private SSH key"));
 
@@ -1562,7 +1560,7 @@ remmina_ssh_auth_gui(RemminaSSH *ssh, RemminaProtocolWidget *gp, RemminaFile *re
 					// If password is empty or changed, save the new password
 					remmina_file_set_string(remminafile, ssh->is_tunnel ? "ssh_tunnel_username" : "username", remmina_protocol_widget_get_username(gp));
 					ssh->user = remmina_protocol_widget_get_username(gp);
-					
+					if (current_pwd) { memset(current_pwd, 0, strlen(current_pwd)); }
 					g_free(current_pwd);
 					current_pwd = remmina_protocol_widget_get_password(gp);
 					save_password = remmina_protocol_widget_get_savepassword(gp);
@@ -1587,10 +1585,11 @@ remmina_ssh_auth_gui(RemminaSSH *ssh, RemminaProtocolWidget *gp, RemminaFile *re
 								  REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD),
 								 ssh->is_tunnel ? _("SSH tunnel credentials") : _("SSH credentials"),
 								 NULL,
-								 remmina_file_get_string(remminafile, pwdfkey),
+								 current_pwd,
 								 NULL,
 								 _("Password for private SSH key"));
 			if (ret == GTK_RESPONSE_OK) {
+				if (current_pwd) { memset(current_pwd, 0, strlen(current_pwd)); }
 				g_free(current_pwd);
 				current_pwd = remmina_protocol_widget_get_password(gp);
 				save_password = remmina_protocol_widget_get_savepassword(gp);
@@ -1599,6 +1598,7 @@ remmina_ssh_auth_gui(RemminaSSH *ssh, RemminaProtocolWidget *gp, RemminaFile *re
 				else
 					remmina_file_set_string(remminafile, pwdfkey, NULL);
 			} else {
+				if (current_pwd) { memset(current_pwd, 0, strlen(current_pwd)); }
 				g_free(current_pwd);
 				return REMMINA_SSH_AUTH_USERCANCEL;
 			}
@@ -1617,6 +1617,7 @@ remmina_ssh_auth_gui(RemminaSSH *ssh, RemminaProtocolWidget *gp, RemminaFile *re
 								 NULL,
 								 NULL);
 			if (ret == GTK_RESPONSE_OK) {
+				if (current_pwd) { memset(current_pwd, 0, strlen(current_pwd)); }
 				g_free(current_pwd);
 				current_pwd = remmina_protocol_widget_get_password(gp);
 				save_password = remmina_protocol_widget_get_savepassword(gp);
@@ -1644,6 +1645,7 @@ remmina_ssh_auth_gui(RemminaSSH *ssh, RemminaProtocolWidget *gp, RemminaFile *re
 				}
 				g_free(current_user);
 			} else {
+				if (current_pwd) { memset(current_pwd, 0, strlen(current_pwd)); }
 				g_free(current_pwd);
 				g_free(current_user);
 				return REMMINA_SSH_AUTH_USERCANCEL;
@@ -1655,6 +1657,7 @@ remmina_ssh_auth_gui(RemminaSSH *ssh, RemminaProtocolWidget *gp, RemminaFile *re
 		REMMINA_DEBUG("%s", ssh->error);
 	}
 
+	if (current_pwd) { memset(current_pwd, 0, strlen(current_pwd)); }
 	g_free(current_pwd); current_pwd = NULL;
 
 	/* After attempting the max number of times, REMMINA_SSH_AUTH_AUTHFAILED_RETRY_AFTER_PROMPT
@@ -2183,7 +2186,14 @@ remmina_ssh_free(RemminaSSH *ssh)
 	g_free(ssh->callback);
 	g_free(ssh->server);
 	g_free(ssh->user);
-	g_free(ssh->password);
+	if (ssh->password) {
+		memset(ssh->password, 0, strlen(ssh->password));
+		g_free(ssh->password);
+	}
+	if (ssh->passphrase) {
+		memset(ssh->passphrase, 0, strlen(ssh->passphrase));
+		g_free(ssh->passphrase);
+	}
 	g_free(ssh->privkeyfile);
 	g_free(ssh->certfile);
 	g_free(ssh->charset);

@@ -73,6 +73,14 @@
 
 static struct timespec times[2];
 
+static void remmina_file_secret_free(gpointer data)
+{
+	if (data) {
+		memset(data, 0, strlen((gchar*)data));
+		g_free(data);
+	}
+}
+
 static RemminaFile *
 remmina_file_new_empty(void)
 {
@@ -80,7 +88,7 @@ remmina_file_new_empty(void)
 	RemminaFile *remminafile;
 
 	remminafile = g_new0(RemminaFile, 1);
-	remminafile->settings = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	remminafile->settings = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, remmina_file_secret_free);
 	remminafile->states = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	/* spsettings contains settings that are loaded from the secure_plugin.
 	 * it’s used by remmina_file_store_secret_plugin_password() to know
@@ -424,17 +432,13 @@ remmina_file_load(const gchar *filename)
 					break;
 			}
 #endif
+			remmina_file_set_string(remminafile, key, s);
 			if ((g_strcmp0(s, ".") == 0) && (secret_service_available)) {
-				gchar *sec = secret_plugin->get_password(secret_plugin, remminafile, key);
-				remmina_file_set_string(remminafile, key, sec);
 				/* Annotate in spsettings that this value comes from secret_plugin */
 				g_hash_table_insert(remminafile->spsettings, g_strdup(key), NULL);
-				g_free(sec);
-			} else {
-				gchar *decrypted;
-				decrypted = remmina_crypt_decrypt(s);
-				remmina_file_set_string(remminafile, key, decrypted);
-				g_free(decrypted);
+			} else if (g_strcmp0(s, ".") != 0 && s[0] != '\0') {
+				/* Annotate in spsettings that this value is already encrypted */
+				g_hash_table_insert(remminafile->spsettings, g_strdup_printf("%s_encrypted", key), NULL);
 			}
 			g_free(s), s = NULL;
 		} else {
@@ -500,6 +504,10 @@ void remmina_file_set_string(RemminaFile *remminafile, const gchar *setting, con
 	} else {
 		g_hash_table_insert(remminafile->settings, g_strdup(setting), g_strdup(""));
 	}
+	
+	gchar *enc_key = g_strdup_printf("%s_encrypted", setting);
+	g_hash_table_remove(remminafile->spsettings, enc_key);
+	g_free(enc_key);
 }
 
 void remmina_file_set_state(RemminaFile *remminafile, const gchar *setting, const gchar *value)
@@ -551,11 +559,33 @@ gchar *
 remmina_file_get_secret(RemminaFile *remminafile, const gchar *setting)
 {
 	TRACE_CALL(__func__);
+	const gchar *s = remmina_file_get_string(remminafile, setting);
+	if (!s || s[0] == '\0') {
+		return NULL;
+	}
 
-	/* This function is in the RemminaPluginService table, we cannot remove it
-	 * without breaking plugin API */
-	g_warning("remmina_file_get_secret(remminafile,“%s”) is deprecated and must not be called. Use remmina_file_get_string() and do not deallocate returned memory.\n", setting);
-	return g_strdup(remmina_file_get_string(remminafile, setting));
+	RemminaSecretPlugin *secret_plugin = remmina_plugin_manager_get_secret_plugin();
+	gboolean secret_service_available = secret_plugin && secret_plugin->is_service_available(secret_plugin);
+
+	if (g_strcmp0(s, ".") == 0 && secret_service_available) {
+		return secret_plugin->get_password(secret_plugin, remminafile, setting);
+	}
+
+	if (g_strcmp0(s, ".") == 0) {
+		return NULL;
+	}
+
+	gchar *enc_key = g_strdup_printf("%s_encrypted", setting);
+	gboolean is_encrypted = g_hash_table_lookup_extended(remminafile->spsettings, enc_key, NULL, NULL);
+	g_free(enc_key);
+
+	if (is_encrypted) {
+		return remmina_crypt_decrypt(s);
+	}
+
+	/* If it's not marked as encrypted, it means it's a plaintext password
+	 * that was set by the editor but not yet saved. */
+	return g_strdup(s);
 }
 
 gchar *remmina_file_format_properties(RemminaFile *remminafile, const gchar *setting)
@@ -769,9 +799,16 @@ void remmina_file_save(RemminaFile *remminafile)
 				} else {
 					REMMINA_DEBUG("We have a password and disablepasswordstoring=0");
 					if (value && value[0] && nopasswdsave == 0) {
-						s = remmina_crypt_encrypt(value);
-						g_key_file_set_string(gkeyfile, KEYFILE_GROUP_REMMINA, key, s);
-						g_free(s);
+						gchar *enc_key = g_strdup_printf("%s_encrypted", key);
+						gboolean is_encrypted = g_hash_table_lookup_extended(remminafile->spsettings, enc_key, NULL, NULL);
+						g_free(enc_key);
+						if (is_encrypted) {
+							g_key_file_set_string(gkeyfile, KEYFILE_GROUP_REMMINA, key, value);
+						} else {
+							s = remmina_crypt_encrypt(value);
+							g_key_file_set_string(gkeyfile, KEYFILE_GROUP_REMMINA, key, s);
+							g_free(s);
+						}
 					} else {
 						g_key_file_set_string(gkeyfile, KEYFILE_GROUP_REMMINA, key, "");
 					}

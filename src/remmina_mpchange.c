@@ -279,10 +279,12 @@ static void remmina_mpchange_dochange_clicked(GtkButton *btn, gpointer user_data
 		return;
 	}
 
+	if (mpcp->password) memset(mpcp->password, 0, strlen(mpcp->password));
 	g_free(mpcp->password);
 	mpcp->password = g_strdup(passwd1);
 	mpcp->changed_passwords_count = 0;
 
+	if (mpcp->gatewaypassword) memset(mpcp->gatewaypassword, 0, strlen(mpcp->gatewaypassword));
 	g_free(mpcp->gatewaypassword);
 	mpcp->gatewaypassword = g_strdup(gatewaypasswd1);
 	mpcp->changed_passwords_count = 0;
@@ -483,10 +485,12 @@ static gboolean remmina_file_multipasswd_changer_mt(gpointer d)
 
 	// Free data
 	g_free(mpcp->username);
+	if (mpcp->password) memset(mpcp->password, 0, strlen(mpcp->password));
 	g_free(mpcp->password);
 	g_free(mpcp->domain);
 	g_free(mpcp->group);
 	g_free(mpcp->gatewayusername);
+	if (mpcp->gatewaypassword) memset(mpcp->gatewaypassword, 0, strlen(mpcp->gatewaypassword));
 	g_free(mpcp->gatewaypassword);
 	g_free(mpcp->gatewaydomain);
 	g_free(mpcp);

@@ -442,14 +442,16 @@ static void remmina_file_editor_ssh_tunnel_enabled_check_on_toggled(GtkToggleBut
 
 	if (gfe->priv->ssh_tunnel_auth_password) {
 		if (enabled && gtk_entry_get_text(GTK_ENTRY(gfe->priv->ssh_tunnel_auth_password))[0] == '\0') {
-			cp = remmina_file_get_string(priv->remmina_file, "ssh_tunnel_password");
-			gtk_entry_set_text(GTK_ENTRY(gfe->priv->ssh_tunnel_auth_password), cp ? cp : "");
+			gchar *cp_sec = remmina_file_get_secret(priv->remmina_file, "ssh_tunnel_password");
+			gtk_entry_set_text(GTK_ENTRY(gfe->priv->ssh_tunnel_auth_password), cp_sec ? cp_sec : "");
+			if (cp_sec) { memset(cp_sec, 0, strlen(cp_sec)); g_free(cp_sec); }
 		}
 	}
 	if (gfe->priv->ssh_tunnel_passphrase) {
 		if (enabled && gtk_entry_get_text(GTK_ENTRY(gfe->priv->ssh_tunnel_passphrase))[0] == '\0') {
-			cp = remmina_file_get_string(priv->remmina_file, "ssh_tunnel_passphrase");
-			gtk_entry_set_text(GTK_ENTRY(gfe->priv->ssh_tunnel_passphrase), cp ? cp : "");
+			gchar *cp_sec = remmina_file_get_secret(priv->remmina_file, "ssh_tunnel_passphrase");
+			gtk_entry_set_text(GTK_ENTRY(gfe->priv->ssh_tunnel_passphrase), cp_sec ? cp_sec : "");
+			if (cp_sec) { memset(cp_sec, 0, strlen(cp_sec)); g_free(cp_sec); }
 		}
 	}
 	if (gfe->priv->ssh_tunnel_startup_command_entry) {
@@ -539,8 +541,16 @@ static GtkWidget *remmina_file_editor_create_password(RemminaFileEditor *gfe, Gt
 	if (setting_name)
 		gtk_widget_set_name(widget, setting_name);
 
-	if (value)
+	if (setting_name && gfe && gfe->priv && gfe->priv->remmina_file) {
+		gchar *secret_val = remmina_file_get_secret(gfe->priv->remmina_file, setting_name);
+		if (secret_val) {
+			gtk_entry_set_text(GTK_ENTRY(widget), secret_val);
+			memset(secret_val, 0, strlen(secret_val));
+			g_free(secret_val);
+		}
+	} else if (value) {
 		gtk_entry_set_text(GTK_ENTRY(widget), value);
+	}
 	/* Password view Toogle*/
 	if (setting_name) {
 		gtk_entry_set_icon_from_icon_name(GTK_ENTRY(widget), GTK_ENTRY_ICON_SECONDARY, "org.remmina.Remmina-password-reveal-symbolic");
@@ -1713,9 +1723,11 @@ static void remmina_file_editor_ssh_profile_combo_changed_cb(GtkComboBox *widget
 				}
 			}
 			if (priv->ssh_tunnel_auth_password) {
-				cs = remmina_file_get_string(profile, "password");
-				if (cs){
-					gtk_entry_set_text(GTK_ENTRY(priv->ssh_tunnel_auth_password), cs);
+				gchar *sec = remmina_file_get_secret(profile, "password");
+				if (sec){
+					gtk_entry_set_text(GTK_ENTRY(priv->ssh_tunnel_auth_password), sec);
+					memset(sec, 0, strlen(sec));
+					g_free(sec);
 				} else{
 					gtk_entry_set_text(GTK_ENTRY(priv->ssh_tunnel_auth_password), "");
 				}
@@ -1737,9 +1749,11 @@ static void remmina_file_editor_ssh_profile_combo_changed_cb(GtkComboBox *widget
 				}
 			}
 			if (priv->ssh_tunnel_passphrase) {
-				cs = remmina_file_get_string(profile, "passphrase");
-				if (cs) {
-					gtk_entry_set_text(GTK_ENTRY(priv->ssh_tunnel_passphrase), cs);
+				gchar *sec = remmina_file_get_secret(profile, "passphrase");
+				if (sec) {
+					gtk_entry_set_text(GTK_ENTRY(priv->ssh_tunnel_passphrase), sec);
+					memset(sec, 0, strlen(sec));
+					g_free(sec);
 				} else {
 					gtk_entry_set_text(GTK_ENTRY(priv->ssh_tunnel_passphrase), "");
 				}
@@ -1906,10 +1920,12 @@ static void remmina_file_editor_create_ssh_tunnel_tab(RemminaFileEditor *gfe, Re
 		row++;
 	}
 
+	gchar *sec_pwd = remmina_file_get_secret(priv->remmina_file, "ssh_tunnel_password");
 	widget = remmina_file_editor_create_password(gfe, grid, row, 0,
 						     _("Password"),
-						     remmina_file_get_string(priv->remmina_file, "ssh_tunnel_password"),
+						     sec_pwd,
 						     "ssh_tunnel_password");
+	if (sec_pwd) { memset(sec_pwd, 0, strlen(sec_pwd)); g_free(sec_pwd); }
 	priv->ssh_tunnel_auth_password = widget;
 	row++;
 

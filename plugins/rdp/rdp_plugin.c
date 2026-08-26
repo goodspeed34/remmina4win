@@ -883,13 +883,18 @@ static BOOL remmina_rdp_authenticate(freerdp *instance, char **username, char **
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 	disablepasswordstoring = remmina_plugin_service->file_get_int(remminafile, "disablepasswordstoring", FALSE);
 
+	gchar *def_pwd = remmina_plugin_service->file_get_secret(remminafile, "password");
 	ret = remmina_plugin_service->protocol_plugin_init_auth(gp,
 								(disablepasswordstoring ? 0 : REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD) | REMMINA_MESSAGE_PANEL_FLAG_USERNAME | REMMINA_MESSAGE_PANEL_FLAG_DOMAIN,
 								_("Enter RDP authentication credentials"),
 								remmina_plugin_service->file_get_string(remminafile, "username"),
-								remmina_plugin_service->file_get_string(remminafile, "password"),
+								def_pwd,
 								remmina_plugin_service->file_get_string(remminafile, "domain"),
 								NULL);
+	if (def_pwd) {
+		memset(def_pwd, 0, strlen(def_pwd));
+		g_free(def_pwd);
+	}
 	if (ret == GTK_RESPONSE_OK) {
 		s_username = remmina_plugin_service->protocol_plugin_init_get_username(gp);
 		if (s_username) freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_Username, s_username);
@@ -948,21 +953,31 @@ static BOOL remmina_rdp_gw_authenticate(freerdp *instance, char **username, char
 	basecredforgw = remmina_plugin_service->file_get_int(remminafile, "base-cred-for-gw", FALSE);
 
 	if (basecredforgw) {
+		gchar *def_pwd = remmina_plugin_service->file_get_secret(remminafile, "password");
 		ret = remmina_plugin_service->protocol_plugin_init_auth(gp,
 									(disablepasswordstoring ? 0 : REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD) | REMMINA_MESSAGE_PANEL_FLAG_USERNAME | REMMINA_MESSAGE_PANEL_FLAG_DOMAIN,
 									_("Enter RDP authentication credentials"),
 									remmina_plugin_service->file_get_string(remminafile, "username"),
-									remmina_plugin_service->file_get_string(remminafile, "password"),
+									def_pwd,
 									remmina_plugin_service->file_get_string(remminafile, "domain"),
 									NULL);
+		if (def_pwd) {
+			memset(def_pwd, 0, strlen(def_pwd));
+			g_free(def_pwd);
+		}
 	} else {
+		gchar *def_pwd = remmina_plugin_service->file_get_secret(remminafile, "gateway_password");
 		ret = remmina_plugin_service->protocol_plugin_init_auth(gp,
 									(disablepasswordstoring ? 0 : REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD) | REMMINA_MESSAGE_PANEL_FLAG_USERNAME | REMMINA_MESSAGE_PANEL_FLAG_DOMAIN,
 									_("Enter RDP gateway authentication credentials"),
 									remmina_plugin_service->file_get_string(remminafile, "gateway_username"),
-									remmina_plugin_service->file_get_string(remminafile, "gateway_password"),
+									def_pwd,
 									remmina_plugin_service->file_get_string(remminafile, "gateway_domain"),
 									NULL);
+		if (def_pwd) {
+			memset(def_pwd, 0, strlen(def_pwd));
+			g_free(def_pwd);
+		}
 	}
 
 
@@ -1091,7 +1106,7 @@ static BOOL remmina_rdp_authenticate_ex(freerdp* instance, char** username, char
 		s_username = remmina_plugin_service->file_get_string(remminafile, key_user);
 
 	if(key_password)
-		s_password = remmina_plugin_service->file_get_string(remminafile, key_password);
+		s_password = remmina_plugin_service->file_get_secret(remminafile, key_password);
 
 	if(key_domain)
 		s_domain = remmina_plugin_service->file_get_string(remminafile, key_domain);
@@ -1102,6 +1117,11 @@ static BOOL remmina_rdp_authenticate_ex(freerdp* instance, char** username, char
 								s_password,
 								s_domain,
 								NULL);
+	
+	if (s_password) {
+		memset(s_password, 0, strlen(s_password));
+	}
+	
 	BOOL rc = FALSE;
 	if (ret == GTK_RESPONSE_OK) {
 		if (cfg_key_user != FreeRDP_STRING_UNUSED)
@@ -1158,6 +1178,9 @@ static BOOL remmina_rdp_authenticate_ex(freerdp* instance, char** username, char
 		rc = TRUE;
 	}
 
+	if (s_password)
+		g_free(s_password);
+	
 	return rc;
 }
 
@@ -1920,14 +1943,21 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 	 * override when a non-empty PIN exists - otherwise keep the ordinary
 	 * password, so the passwordispin (PIN in the password field) and gateway
 	 * same-credentials paths are unaffected. */
-	s = remmina_plugin_service->file_get_string(remminafile, "smartcard_pin");
+	gchar *secret_pin = remmina_plugin_service->file_get_secret(remminafile, "smartcard_pin");
 	const gboolean sc_logon =
 	    remmina_plugin_service->file_get_int(remminafile, "smartcard-logon", FALSE) ||
 	    remmina_plugin_service->file_get_int(remminafile, "passwordispin", FALSE);
-	if (!sc_logon || !s || !s[0])
-		s = remmina_plugin_service->file_get_string(remminafile, "password");
-	if (s){
-		freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_Password, s);
+	if (!sc_logon || !secret_pin || !secret_pin[0]) {
+		if (secret_pin) {
+			memset(secret_pin, 0, strlen(secret_pin));
+			g_free(secret_pin);
+		}
+		secret_pin = remmina_plugin_service->file_get_secret(remminafile, "password");
+	}
+	if (secret_pin){
+		freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_Password, secret_pin);
+		memset(secret_pin, 0, strlen(secret_pin));
+		g_free(secret_pin);
 	}
 	else {
 		i = remmina_plugin_service->file_get_int(remminafile, "allow_empty_pass", 0);
@@ -1935,7 +1965,7 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 			freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_Password, "");
 		}
 		else{
-			freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_Password, s);
+			freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_Password, NULL);
 		}
 
 	}
@@ -1948,7 +1978,7 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 	 */
 	gchar *proxy_type = g_strdup(remmina_plugin_service->file_get_string(remminafile, "proxy_type"));
 	gchar *proxy_username = g_strdup(remmina_plugin_service->file_get_string(remminafile, "proxy_username"));
-	gchar *proxy_password = g_strdup(remmina_plugin_service->file_get_string(remminafile, "proxy_password"));
+	gchar *proxy_password = remmina_plugin_service->file_get_secret(remminafile, "proxy_password");
 	gchar *proxy_hostname = g_strdup(remmina_plugin_service->file_get_string(remminafile, "proxy_hostname"));
 	gint proxy_port = remmina_plugin_service->file_get_int(remminafile, "proxy_port", 80);
 	REMMINA_PLUGIN_DEBUG("proxy_type: %s", proxy_type);
@@ -1969,14 +1999,16 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 		freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_ProxyHostname, proxy_hostname);
 		if (proxy_username)
 			freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_ProxyUsername, proxy_username);
-		if (proxy_password)
+		if (proxy_password) {
 			freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_ProxyPassword, proxy_password);
+			memset(proxy_password, 0, strlen(proxy_password));
+		}
 		if (proxy_port)
 			freerdp_settings_set_uint16(rfi->clientContext.context.settings, FreeRDP_ProxyPort, proxy_port);
 	}
 	g_free(proxy_hostname);
 	g_free(proxy_username);
-	g_free(proxy_password);
+	if (proxy_password) g_free(proxy_password);
 
 	if (remmina_plugin_service->file_get_int(remminafile, "base-cred-for-gw", FALSE)) {
 		// Reset gateway credentials
@@ -2040,10 +2072,12 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_GatewayUseSameCredentials, FALSE);
 	}
 	/* Remote Desktop Gateway password */
-	s = remmina_plugin_service->file_get_string(remminafile, "gateway_password");
-	if (s) {
-		freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_GatewayPassword, s);
+	gchar *gw_password = remmina_plugin_service->file_get_secret(remminafile, "gateway_password");
+	if (gw_password) {
+		freerdp_settings_set_string(rfi->clientContext.context.settings, FreeRDP_GatewayPassword, gw_password);
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_GatewayUseSameCredentials, FALSE);
+		memset(gw_password, 0, strlen(gw_password));
+		g_free(gw_password);
 	}
 	/* If no different credentials were provided for the Remote Desktop Gateway
 	 * use the same authentication credentials for the host */

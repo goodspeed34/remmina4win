@@ -125,14 +125,20 @@ static void remmina_plugin_spice_init(RemminaProtocolWidget *gp)
 		G_CALLBACK(remmina_plugin_spice_channel_new_cb),
 		gp);
 
+	gchar *secret_pwd = remmina_plugin_service->file_get_secret(remminafile, "password");
 	g_object_set(gpdata->session,
-		"password", g_strdup(remmina_plugin_service->file_get_string(remminafile, "password")),
+		"password", secret_pwd,
 		"read-only", remmina_plugin_service->file_get_int(remminafile, "viewonly", FALSE),
 		"enable-audio", remmina_plugin_service->file_get_int(remminafile, "enableaudio", FALSE),
 		"enable-smartcard", remmina_plugin_service->file_get_int(remminafile, "sharesmartcard", FALSE),
 		"shared-dir", remmina_plugin_service->file_get_string(remminafile, "sharefolder"),
 		"proxy", remmina_plugin_service->file_get_string(remminafile, "proxy"),
 		NULL);
+	
+	if (secret_pwd) {
+		memset(secret_pwd, 0, strlen(secret_pwd));
+		g_free(secret_pwd);
+	}
 
 	gpdata->gtk_session = spice_gtk_session_get(gpdata->session);
 	g_object_set(gpdata->gtk_session,
@@ -351,13 +357,18 @@ static gboolean remmina_plugin_spice_ask_auth(RemminaProtocolWidget *gp)
 
 	disablepasswordstoring = remmina_plugin_service->file_get_int(remminafile, "disablepasswordstoring", FALSE);
 
+	gchar *def_pwd = remmina_plugin_service->file_get_secret(remminafile, "password");
 	ret = remmina_plugin_service->protocol_plugin_init_auth(gp,
 		(disablepasswordstoring ? 0 : REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD),
 		_("Enter SPICE password"),
 		NULL,
-		remmina_plugin_service->file_get_string(remminafile, "password"),
+		def_pwd,
 		NULL,
 		NULL);
+	if (def_pwd) {
+		memset(def_pwd, 0, strlen(def_pwd));
+		g_free(def_pwd);
+	}
 	if (ret == GTK_RESPONSE_OK) {
 		s_password = remmina_plugin_service->protocol_plugin_init_get_password(gp);
 		save = remmina_plugin_service->protocol_plugin_init_get_savepassword(gp);
@@ -371,6 +382,11 @@ static gboolean remmina_plugin_spice_ask_auth(RemminaProtocolWidget *gp)
 	}
 
 	g_object_set(gpdata->session, "password", s_password, NULL);
+	
+	if (s_password) {
+		memset(s_password, 0, strlen(s_password));
+		g_free(s_password);
+	}
 	return TRUE;
 }
 

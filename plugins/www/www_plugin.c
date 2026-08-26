@@ -583,13 +583,18 @@ static gboolean remmina_plugin_www_on_auth(WebKitWebView *webview, WebKitAuthent
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 
 	disablepasswordstoring = remmina_plugin_service->file_get_int(remminafile, "disablepasswordstoring", FALSE);
+	gchar *def_pwd = remmina_plugin_service->file_get_secret(remminafile, "password");
 	ret = remmina_plugin_service->protocol_plugin_init_auth(gp,
 								(disablepasswordstoring ? 0 : REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD) | REMMINA_MESSAGE_PANEL_FLAG_USERNAME,
 								_("Enter WWW authentication credentials"),
 								remmina_plugin_service->file_get_string(remminafile, "username"),
-								remmina_plugin_service->file_get_string(remminafile, "password"),
+								def_pwd,
 								NULL,
 								NULL);
+	if (def_pwd) {
+		memset(def_pwd, 0, strlen(def_pwd));
+		g_free(def_pwd);
+	}
 	if (ret == GTK_RESPONSE_OK) {
 		s_username = remmina_plugin_service->protocol_plugin_init_get_username(gp);
 		s_password = remmina_plugin_service->protocol_plugin_init_get_password(gp);
@@ -611,7 +616,10 @@ static gboolean remmina_plugin_www_on_auth(WebKitWebView *webview, WebKitAuthent
 			webkit_credential_free(gpdata->credentials);
 		}
 		if (s_username) g_free(s_username);
-		if (s_password) g_free(s_password);
+		if (s_password) {
+			memset(s_password, 0, strlen(s_password));
+			g_free(s_password);
+		}
 		gpdata->authenticated = TRUE;
 	} else {
 		gpdata->authenticated = FALSE;
@@ -686,8 +694,8 @@ static void remmina_plugin_www_form_auth(WebKitWebView *webview,
 		if (gpdata && gpdata->formauthenticated == TRUE)
 			break;
 
-		if (remmina_plugin_service->file_get_string(remminafile, "username") ||
-		    remmina_plugin_service->file_get_string(remminafile, "password")) {
+		gchar *secret_pwd = remmina_plugin_service->file_get_secret(remminafile, "password");
+		if (remmina_plugin_service->file_get_string(remminafile, "username") || secret_pwd) {
 			REMMINA_PLUGIN_DEBUG("Authentication is enabled");
 			if (www_js_file) {
 				error = NULL;
@@ -696,12 +704,15 @@ static void remmina_plugin_www_form_auth(WebKitWebView *webview,
 					if (remmina_plugin_service->file_get_string(remminafile, "username"))
 						www_utils_string_replace_all(jsstr, "USRPLACEHOLDER",
 									     remmina_plugin_service->file_get_string(remminafile, "username"));
-					if (remmina_plugin_service->file_get_string(remminafile, "password"))
-						www_utils_string_replace_all(jsstr, "PWDPLACEHOLDER",
-									     remmina_plugin_service->file_get_string(remminafile, "password"));
+					if (secret_pwd)
+						www_utils_string_replace_all(jsstr, "PWDPLACEHOLDER", secret_pwd);
 					s_js = g_string_free(jsstr, FALSE);
 
 					if (!s_js || s_js[0] == '\0') {
+						if (secret_pwd) {
+							memset(secret_pwd, 0, strlen(secret_pwd));
+							g_free(secret_pwd);
+						}
 						break;
 					} else {
 						REMMINA_PLUGIN_DEBUG("Trying to send this JavaScript: %s", s_js);
@@ -711,6 +722,10 @@ static void remmina_plugin_www_form_auth(WebKitWebView *webview,
 							NULL,
 							remmina_www_web_view_js_finished,
 							gp);
+						
+						/* We can't easily clear the JS string from memory fully, 
+						 * but we zero our own copy here */
+						memset(s_js, 0, strlen(s_js));
 						g_free(s_js);
 					}
 				} else {
@@ -722,6 +737,10 @@ static void remmina_plugin_www_form_auth(WebKitWebView *webview,
 					}
 				}
 			}
+		}
+		if (secret_pwd) {
+			memset(secret_pwd, 0, strlen(secret_pwd));
+			g_free(secret_pwd);
 		}
 		break;
 	}
@@ -771,10 +790,14 @@ static gboolean remmina_plugin_www_open_connection(RemminaProtocolWidget *gp)
 	gpdata->webview = WEBKIT_WEB_VIEW(webkit_web_view_new_with_context(gpdata->context));
 	webkit_web_view_set_settings(gpdata->webview, gpdata->settings);
 
-	if (remmina_plugin_service->file_get_string(remminafile, "username") ||
-	    remmina_plugin_service->file_get_string(remminafile, "password")) {
+	gchar *secret_pwd_open = remmina_plugin_service->file_get_secret(remminafile, "password");
+	if (remmina_plugin_service->file_get_string(remminafile, "username") || secret_pwd_open) {
 		REMMINA_PLUGIN_DEBUG("Authentication is enabled");
 		remmina_plugin_www_on_auth(gpdata->webview, NULL, gp);
+	}
+	if (secret_pwd_open) {
+		memset(secret_pwd_open, 0, strlen(secret_pwd_open));
+		g_free(secret_pwd_open);
 	}
 
 	g_object_connect(

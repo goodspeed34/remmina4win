@@ -1704,6 +1704,7 @@ static gboolean rmplugin_x2go_get_ssh_passphrase(RemminaProtocolWidget *gp, gcha
 		gchar *s_passphrase = rm_plugin_service->protocol_plugin_init_get_password(gp);
 		if (s_passphrase) {
 			(*passphrase) = g_strdup(s_passphrase);
+			memset(s_passphrase, 0, strlen(s_passphrase));
 			g_free(s_passphrase);
 		}
 	} else  {
@@ -1795,6 +1796,7 @@ static gboolean rmplugin_x2go_get_auth(RemminaProtocolWidget *gp, gchar* errmsg,
 		}
 		if (s_password) {
 			(*default_password) = g_strdup(s_password);
+			memset(s_password, 0, strlen(s_password));
 			g_free(s_password);
 		}
 	} else  {

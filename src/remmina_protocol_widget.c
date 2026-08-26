@@ -1761,6 +1761,7 @@ static int remmina_protocol_widget_dialog(enum panel_type dtype, RemminaProtocol
 	g_free(d->title);
 	g_free(d->strpasswordlabel);
 	g_free(d->default_username);
+	if (d->default_password) { memset(d->default_password, 0, strlen(d->default_password)); }
 	g_free(d->default_password);
 	g_free(d->default_domain);
 	g_free(d);
@@ -1796,7 +1797,7 @@ gint remmina_protocol_widget_panel_authuserpwd_ssh_tunnel(RemminaProtocolWidget 
 	TRACE_CALL(__func__);
 	unsigned pflags;
 	RemminaFile *remminafile = gp->priv->remmina_file;
-	const gchar *username, *password;
+	const gchar *username;
 
 	pflags = REMMINA_MESSAGE_PANEL_FLAG_USERNAME;
 	if (remmina_file_get_filename(remminafile) != NULL &&
@@ -1804,10 +1805,17 @@ gint remmina_protocol_widget_panel_authuserpwd_ssh_tunnel(RemminaProtocolWidget 
 		pflags |= REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD;
 
 	username = remmina_file_get_string(remminafile, "ssh_tunnel_username");
-	password = remmina_file_get_string(remminafile, "ssh_tunnel_password");
+	gchar *password = remmina_file_get_secret(remminafile, "ssh_tunnel_password");
 
-	return remmina_protocol_widget_dialog(RPWDT_AUTH, gp, pflags, _("Type in SSH username and password."), username,
+	gint res = remmina_protocol_widget_dialog(RPWDT_AUTH, gp, pflags, _("Type in SSH username and password."), username,
 					      password, NULL, _("Password"));
+	
+	if (password) {
+		memset(password, 0, strlen(password));
+		g_free(password);
+	}
+	
+	return res;
 }
 
 /*

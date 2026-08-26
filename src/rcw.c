@@ -2143,6 +2143,14 @@ static void rcw_toolbar_menu(GtkToolItem *toggle, RemminaConnectionWindow *cnnwi
 	g_signal_connect(G_OBJECT(menu), "deactivate", G_CALLBACK(rcw_toolbar_menu_popdown), cnnwin);
 }
 
+static void rcw_free_secret(gpointer data)
+{
+	if (data) {
+		memset(data, 0, strlen((gchar*)data));
+		g_free(data);
+	}
+}
+
 static void rcw_toolbar_creds(GtkToolItem *toggle, RemminaConnectionWindow *cnnwin)
 {
 	TRACE_CALL(__func__);
@@ -2157,7 +2165,7 @@ static void rcw_toolbar_creds(GtkToolItem *toggle, RemminaConnectionWindow *cnnw
 		return;
 
 	const gchar* username = remmina_file_get_string(cnnobj->remmina_file, "username");
-	const gchar* password = remmina_file_get_string(cnnobj->remmina_file, "password");
+	gchar* password = remmina_file_get_secret(cnnobj->remmina_file, "password");
 
 	if (username == NULL && password == NULL){
 		return;
@@ -2181,7 +2189,7 @@ static void rcw_toolbar_creds(GtkToolItem *toggle, RemminaConnectionWindow *cnnw
 			menuitem = gtk_menu_item_new_with_label(_("Insert password"));
 		gtk_widget_show(menuitem);
 		gtk_menu_shell_append(GTK_MENU_SHELL(menu), menuitem);
-		g_object_set_data(G_OBJECT(menuitem), "keystrokes", (gpointer)password);
+		g_object_set_data_full(G_OBJECT(menuitem), "keystrokes", password, (GDestroyNotify)rcw_free_secret);
 		g_signal_connect_swapped(G_OBJECT(menuitem), "activate",
 										G_CALLBACK(remmina_protocol_widget_send_keystrokes),
 										REMMINA_PROTOCOL_WIDGET(cnnobj->proto));

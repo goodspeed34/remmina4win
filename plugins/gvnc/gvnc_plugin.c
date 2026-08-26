@@ -517,14 +517,19 @@ static gboolean gvnc_plugin_ask_auth(GtkWidget *vncdisplay, GValueArray *credLis
 	}
 	disablepasswordstoring = remmina_plugin_service->file_get_int(remminafile, "disablepasswordstoring", FALSE);
 
+	gchar *def_pwd = wantPassword ? remmina_plugin_service->file_get_secret(remminafile, "password") : NULL;
 	ret = remmina_plugin_service->protocol_plugin_init_auth(gp,
 								(disablepasswordstoring ? 0 : REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD)
 								| (wantUsername ? REMMINA_MESSAGE_PANEL_FLAG_USERNAME : 0),
 								_("Enter VNC authentication credentials"),
 								(wantUsername ? remmina_plugin_service->file_get_string(remminafile, "username") : NULL),
-								(wantPassword ? remmina_plugin_service->file_get_string(remminafile, "password") : NULL),
+								def_pwd,
 								NULL,
 								NULL);
+	if (def_pwd) {
+		memset(def_pwd, 0, strlen(def_pwd));
+		g_free(def_pwd);
+	}
 	if (ret == GTK_RESPONSE_OK) {
 		s_username = remmina_plugin_service->protocol_plugin_init_get_username(gp);
 		s_password = remmina_plugin_service->protocol_plugin_init_get_password(gp);
@@ -576,7 +581,10 @@ static gboolean gvnc_plugin_ask_auth(GtkWidget *vncdisplay, GValueArray *credLis
 		}
 
 		if (s_username) g_free(s_username);
-		if (s_password) g_free(s_password);
+		if (s_password) {
+			memset(s_password, 0, strlen(s_password));
+			g_free(s_password);
+		}
 
 		return TRUE;
 	} else {

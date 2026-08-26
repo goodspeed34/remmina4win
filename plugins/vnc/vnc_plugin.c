@@ -784,20 +784,24 @@ remmina_plugin_vnc_rfb_password(rfbClient *cl)
 
 	gpdata->auth_called = TRUE;
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
-
 	if (gpdata->auth_first)
-		pwd = g_strdup(remmina_plugin_service->file_get_string(remminafile, "password"));
+		pwd = remmina_plugin_service->file_get_secret(remminafile, "password");
 	if (!pwd) {
 		gboolean save;
 		gint ret;
 		gboolean disablepasswordstoring = remmina_plugin_service->file_get_int(remminafile, "disablepasswordstoring", FALSE);
+		gchar *def_pwd = remmina_plugin_service->file_get_secret(remminafile, "password");
 		ret = remmina_plugin_service->protocol_plugin_init_auth(gp,
 									(disablepasswordstoring ? 0 : REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD),
 									_("Enter VNC password"),
 									NULL,
-									remmina_plugin_service->file_get_string(remminafile, "password"),
+									def_pwd,
 									NULL,
 									NULL);
+		if (def_pwd) {
+			memset(def_pwd, 0, strlen(def_pwd));
+			g_free(def_pwd);
+		}
 		if (ret != GTK_RESPONSE_OK) {
 			gpdata->connected = FALSE;
 			return NULL;
@@ -834,7 +838,7 @@ remmina_plugin_vnc_rfb_credential(rfbClient *cl, int credentialType)
 
 		s1 = g_strdup(remmina_plugin_service->file_get_string(remminafile, "username"));
 
-		s2 = g_strdup(remmina_plugin_service->file_get_string(remminafile, "password"));
+		s2 = remmina_plugin_service->file_get_secret(remminafile, "password");
 
 		if (gpdata->auth_first && s1 && s2) {
 			cred->userCredential.username = s1;
@@ -844,13 +848,18 @@ remmina_plugin_vnc_rfb_credential(rfbClient *cl, int credentialType)
 			g_free(s2);
 
 			disablepasswordstoring = remmina_plugin_service->file_get_int(remminafile, "disablepasswordstoring", FALSE);
+			gchar *def_pwd = remmina_plugin_service->file_get_secret(remminafile, "password");
 			ret = remmina_plugin_service->protocol_plugin_init_auth(gp,
 										(disablepasswordstoring ? 0 : REMMINA_MESSAGE_PANEL_FLAG_SAVEPASSWORD) | REMMINA_MESSAGE_PANEL_FLAG_USERNAME,
 										_("Enter VNC authentication credentials"),
 										remmina_plugin_service->file_get_string(remminafile, "username"),
-										remmina_plugin_service->file_get_string(remminafile, "password"),
+										def_pwd,
 										NULL,
 										NULL);
+			if (def_pwd) {
+				memset(def_pwd, 0, strlen(def_pwd));
+				g_free(def_pwd);
+			}
 			if (ret == GTK_RESPONSE_OK) {
 				gboolean save = remmina_plugin_service->protocol_plugin_init_get_savepassword(gp);
 				cred->userCredential.username = remmina_plugin_service->protocol_plugin_init_get_username(gp);
