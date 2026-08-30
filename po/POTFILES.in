@@ -124,6 +124,7 @@ plugins/rdp/rdp_cliprdr.h
 plugins/rdp/rdp_channels.h
 plugins/rdp/rdp_file.h
 plugins/rdp/rdp_web_auth.c
+plugins/rdp/rdp_web_auth_pkcs11.c
 plugins/rdp/rdp_plugin.h
 plugins/rdp/rdp_channels.c
 plugins/rdp/rdp_monitor.c

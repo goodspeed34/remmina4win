@@ -59,6 +59,7 @@ static BOOL remmina_sso_mib_try_access_token(freerdp *instance, AccessTokenType 
 
 #ifdef WITH_RDP_AUTH_AAD
 #include "rdp_plugin.h"
+#include "rdp_web_auth_pkcs11.h"
 #include <webkit2/webkit2.h>
 #include <freerdp/utils/aad.h>
 #include <freerdp/crypto/crypto.h>
@@ -425,6 +426,8 @@ static gboolean remmina_rdp_webview_show(gpointer data)
 		g_mutex_unlock(&transaction->mutex);
 		return G_SOURCE_REMOVE;
 	}
+	g_object_set_data_full(G_OBJECT(webView), "rdp-authentication-host",
+			       g_ascii_strdown(authentication_host, -1), g_free);
 	g_uri_unref(authentication_uri);
 
 	webkit_web_view_load_uri(webView, auth_uri);
@@ -437,6 +440,7 @@ static gboolean remmina_rdp_webview_show(gpointer data)
 			 oauth_transaction_ref(transaction));
 	g_signal_connect(dialog, "delete-event", G_CALLBACK(delete_event_cb), transaction);
 	g_signal_connect(webView, "decide-policy", G_CALLBACK(decide_policy_cb), transaction);
+	g_signal_connect(webView, "authenticate", G_CALLBACK(remmina_rdp_webview_pkcs11_authenticate), dialog);
 
 	gtk_widget_show_all(dialog);
 
