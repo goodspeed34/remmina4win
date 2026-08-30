@@ -40,6 +40,7 @@
 
 #include "remmina/plugin.h"
 #include "rdp_plugin.h"
+#include "rdp_rdpw.h"
 #include "rdp_event.h"
 #include "rdp_graphics.h"
 #include "rdp_file.h"
@@ -71,6 +72,7 @@
 #include <freerdp/client/channels.h>
 #include <freerdp/client/cliprdr.h>
 #include <freerdp/client/cmdline.h>
+#include <freerdp/client.h>
 #include <freerdp/constants.h>
 #include <freerdp/error.h>
 #include <freerdp/event.h>
@@ -1748,6 +1750,41 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 	channels = rfi->clientContext.context.channels;
 
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
+	const gchar *rdpw_data = remmina_plugin_service->file_get_string(remminafile, "rdpw_data");
+	if (rdpw_data) {
+		gsize length = 0;
+		guchar *contents = g_base64_decode(rdpw_data, &length);
+		gchar *utf8 = remmina_rdpw_to_utf8((const gchar *)contents, length);
+		g_free(contents);
+		if (!utf8) {
+			remmina_plugin_service->protocol_plugin_set_error(
+				gp, "%s", _("The stored connection file is not valid text."));
+			return FALSE;
+		}
+#ifndef WITH_RDP_AUTH_AAD
+		if (remmina_rdpw_classify(utf8) == REMMINA_RDPW_AVD) {
+			g_free(utf8);
+			remmina_plugin_service->protocol_plugin_set_error(
+				gp, "%s", _("This build of Remmina lacks Azure AD support, which this "
+					    "Azure Virtual Desktop connection requires."));
+			return FALSE;
+		}
+#endif
+		gsize filtered_length = 0;
+		gchar *filtered = remmina_rdpw_filter_native_settings(utf8, &filtered_length);
+		g_free(utf8);
+		/* Nothing to hand over is not an error: the profile carries no AVD setting. */
+		if (!filtered || (filtered_length > 0 &&
+				  freerdp_client_settings_parse_connection_file_buffer(
+					  rfi->clientContext.context.settings,
+					  (const BYTE *)filtered, filtered_length) != 0)) {
+			g_free(filtered);
+			remmina_plugin_service->protocol_plugin_set_error(
+				gp, "%s", _("The stored connection file holds invalid or disallowed settings."));
+			return FALSE;
+		}
+		g_free(filtered);
+	}
 
 	gchar* ddir = remmina_plugin_service->file_get_user_datadir();
 	datapath = g_build_path("/",

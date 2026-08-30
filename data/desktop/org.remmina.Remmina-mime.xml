@@ -7,6 +7,8 @@
         <glob pattern="*.rdp"/>
         <glob pattern="*.rdpx"/>
         <glob pattern="*.RDP"/>
+        <glob pattern="*.rdpw"/>
+        <glob pattern="*.RDPW"/>
         <generic-icon name="org.remmina.Remmina"/>
     </mime-type>
 </mime-info>
