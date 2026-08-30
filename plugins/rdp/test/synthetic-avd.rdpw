@@ -1,0 +1,13 @@
+screen mode id:i:2
+full address:s:host.rdp.test
+gatewayhostname:s:gateway.rdp.test
+gatewayusagemethod:i:1
+gatewaycredentialssource:i:5
+resourceprovider:s:arm
+armpath:s:/subscriptions/test/resourcegroups/test/workspaces/test
+aadtenantid:s:00000000-0000-0000-0000-000000000000
+enablerdsaadauth:i:1
+redirectsmartcards:i:1
+redirectclipboard:i:0
+username:s:user@rdp.test
+alternate shell:s:not-an-avd-setting

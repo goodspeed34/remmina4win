@@ -157,6 +157,10 @@ if(CUPS_FOUND)
         ${REMMINA_COMMON_LIBRARIES} freerdp-client ${CUPS_LIBRARIES})
 endif()
 
+if(BUILD_TESTING)
+    add_subdirectory(test)
+endif()
+
 install(TARGETS remmina-plugin-rdp DESTINATION ${REMMINA_PLUGINDIR})
 
 install(FILES

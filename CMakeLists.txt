@@ -612,6 +612,12 @@ if(NOT FREEBSD)
   set(CMAKE_INSTALL_RPATH "\$ORIGIN/../${CMAKE_INSTALL_LIBDIR}:\$ORIGIN/..")
 endif()
 
+# Unit tests are opt-in: -DBUILD_TESTING=ON adds them and enables ctest.
+option(BUILD_TESTING "Build the unit tests" OFF)
+if(BUILD_TESTING)
+  enable_testing()
+endif()
+
 if(GTK3_FOUND)
   # pkg_check_modules(gio REQUIRED gio-2.0) pkg_check_modules(gio-unix REQUIRED
   # gio-unix-2.0)
