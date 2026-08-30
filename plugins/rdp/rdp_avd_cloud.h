@@ -127,4 +127,19 @@ static inline const RemminaAvdCloud *remmina_avd_cloud_for_gateway(const char *h
 	return match;
 }
 
+/* The cloud served by an OAuth authority, or NULL. Authorities are host
+ * names, so they are compared without regard to case. */
+static inline const RemminaAvdCloud *remmina_avd_cloud_for_authority(const char *authority)
+{
+	gsize count = 0;
+	const RemminaAvdCloud *clouds = remmina_avd_clouds(&count);
+
+	if (!authority)
+		return NULL;
+	for (gsize i = 0; i < count; i++)
+		if (g_ascii_strcasecmp(authority, clouds[i].authority) == 0)
+			return &clouds[i];
+	return NULL;
+}
+
 G_END_DECLS

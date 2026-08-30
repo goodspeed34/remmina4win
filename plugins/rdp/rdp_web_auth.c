@@ -58,6 +58,7 @@ static BOOL remmina_sso_mib_try_access_token(freerdp *instance, AccessTokenType 
 #endif
 
 #ifdef WITH_RDP_AUTH_AAD
+#include "rdp_avd_cloud.h"
 #include "rdp_plugin.h"
 #include "rdp_web_auth_pkcs11.h"
 #include <webkit2/webkit2.h>
@@ -303,6 +304,32 @@ static gboolean oauth_pkce_new(gchar **state, gchar **verifier, gchar **challeng
 	g_checksum_free(checksum);
 	*challenge = crypto_base64url_encode(digest, digest_length);
 	return *challenge != NULL;
+}
+
+/*
+ * The authority, tenant, client id, scope, and redirect format must form a
+ * combination one supported cloud publishes. The redirect format is passed to
+ * winpr_asprintf(), so restricting it to the table's literals also keeps
+ * untrusted settings out of a format argument.
+ */
+static BOOL avd_oauth_settings_are_safe(const char *base, const char *tenantid,
+					const char *client_id, const char *scope,
+					const char *redirect_format)
+{
+	static const char avd_client_id[] = "a85cf173-4192-42f8-81fa-777a763e6e2c";
+	const RemminaAvdCloud *cloud = remmina_avd_cloud_for_authority(base);
+
+	if (!cloud || !tenantid || !client_id || !scope || !redirect_format)
+		return FALSE;
+	if (strcmp(client_id, avd_client_id) != 0 || strlen(tenantid) > 128)
+		return FALSE;
+	for (const char *current = tenantid; *current; current++)
+		if (!g_ascii_isalnum(*current) && *current != '-' && *current != '.')
+			return FALSE;
+	if (strcmp(scope, cloud->scope) != 0)
+		return FALSE;
+	return strcmp(redirect_format, cloud->redirect_format) == 0 ||
+	       strcmp(redirect_format, REMMINA_AVD_REDIRECT_DYNAMIC) == 0;
 }
 
 static char* extract_authorization_code(char* url)
@@ -585,7 +612,8 @@ static BOOL remmina_rdp_get_avd_access_token(freerdp* instance, char** token) {
 	char *pkce_challenge = NULL;
 	gchar *expected_redirect = NULL;
 	RemminaOAuthTransaction *transaction = NULL;
-	const char *scope = "https%3A%2F%2Fwww.wvd.microsoft.com%2F.default";
+	const char *scope = freerdp_settings_get_string(instance->context->settings,
+							FreeRDP_GatewayAvdScope);
 
 	assert(token);
 
@@ -603,12 +631,13 @@ static BOOL remmina_rdp_get_avd_access_token(freerdp* instance, char** token) {
 		tenantid =
 		    freerdp_settings_get_string(instance->context->settings, FreeRDP_GatewayAvdAadtenantid);
 	}
-	if (!base || !tenantid || !client_id) {
+	const char *redirect_format = freerdp_settings_get_string(
+		instance->context->settings, FreeRDP_GatewayAvdAccessAadFormat);
+	if (!avd_oauth_settings_are_safe(base, tenantid, client_id, scope, redirect_format)) {
 		goto cleanup;
 	}
 
-	winpr_asprintf(&redirect_uri, &redirect_uri_len,
-	               "https%%3A%%2F%%2F%s%%2F%s%%2Foauth2%%2Fnativeclient", base, tenantid);
+	winpr_asprintf(&redirect_uri, &redirect_uri_len, redirect_format, base, tenantid);
 	if (!redirect_uri) {
 		goto cleanup;
 	}
