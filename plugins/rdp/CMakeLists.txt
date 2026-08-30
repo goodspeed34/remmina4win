@@ -47,6 +47,7 @@ set(REMMINA_PLUGIN_RDP_SRCS
     rdp_file.h
     rdp_rdpw.c
     rdp_rdpw.h
+    rdp_avd_cloud.h
     rdp_settings.c
     rdp_settings.h
     rdp_graphics.c

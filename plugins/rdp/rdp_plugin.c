@@ -40,6 +40,7 @@
 
 #include "remmina/plugin.h"
 #include "rdp_plugin.h"
+#include "rdp_avd_cloud.h"
 #include "rdp_rdpw.h"
 #include "rdp_event.h"
 #include "rdp_graphics.h"
@@ -2065,6 +2066,39 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 		freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_GatewayPort, gateway_port);
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_GatewayEnabled, TRUE);
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_GatewayUseSameCredentials, TRUE);
+		/*
+		 * The gateway host is now final (set just above from the profile,
+		 * after every override). An Azure Virtual Desktop connection (ARM
+		 * gateway transport) may only reach a recognized Azure cloud, so
+		 * validate that host and configure the cloud's authority, scope, and
+		 * redirect format from it. Nothing is copied from the profile: the
+		 * gateway suffix decides which row of public constants applies. A
+		 * non-AVD profile is untouched.
+		 */
+		if (freerdp_settings_get_bool(rfi->clientContext.context.settings, FreeRDP_GatewayArmTransport)) {
+			rdpSettings *avd_settings = rfi->clientContext.context.settings;
+			const RemminaAvdCloud *cloud = remmina_avd_cloud_for_gateway(
+				freerdp_settings_get_string(avd_settings, FreeRDP_GatewayHostname));
+			if (!cloud) {
+				remmina_plugin_service->protocol_plugin_set_error(
+					gp, "%s", _("The Azure Virtual Desktop gateway is not a recognized Azure cloud; refusing to connect."));
+				return FALSE;
+			}
+			const gchar *authority = freerdp_settings_get_string(
+				avd_settings, FreeRDP_GatewayAzureActiveDirectory);
+			if (g_strcmp0(authority, remmina_avd_default_cloud()->authority) != 0) {
+				REMMINA_PLUGIN_DEBUG("avd-cloud: keeping the configured authority");
+			} else if (!freerdp_settings_set_string(avd_settings, FreeRDP_GatewayAzureActiveDirectory,
+								cloud->authority) ||
+				   !freerdp_settings_set_string(avd_settings, FreeRDP_GatewayAvdScope, cloud->scope) ||
+				   !freerdp_settings_set_string(avd_settings, FreeRDP_GatewayAvdAccessAadFormat,
+								cloud->redirect_format) ||
+				   !freerdp_settings_set_bool(avd_settings, FreeRDP_GatewayAvdUseTenantid, TRUE)) {
+				remmina_plugin_service->protocol_plugin_set_error(
+					gp, "%s", _("Could not configure Azure Virtual Desktop authentication."));
+				return FALSE;
+			}
+		}
 	}
 	/* Remote Desktop Gateway domain */
 	if (remmina_plugin_service->file_get_string(remminafile, "gateway_domain")) {
