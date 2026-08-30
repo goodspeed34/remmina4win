@@ -70,6 +70,11 @@
 #else
 #define RDP2TCP_DVC_CHANNEL_NAME "rdp2tcp"
 #endif
+
+/* Response wait for the non-idempotent ARM gateway connection request;
+ * Azure Virtual Desktop session-host orchestration can exceed FreeRDP's
+ * 15 second FreeRDP_TcpConnectTimeout default. */
+#define ARM_GATEWAY_RESPONSE_TIMEOUT 60000u
 #include <freerdp/client/channels.h>
 #include <freerdp/client/cliprdr.h>
 #include <freerdp/client/cmdline.h>
@@ -2478,7 +2483,20 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 		guint64 val = g_ascii_strtoull(cs, (gchar **)&endptr, 10);
 		if (val > 600000 || val <= 0)
 			val = 600000;
+		/* FreeRDP's own /timeout option applies the value to both settings;
+		 * gateway HTTP responses are read under FreeRDP_TcpConnectTimeout. */
 		freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_TcpAckTimeout, (UINT32)val);
+		freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_TcpConnectTimeout, (UINT32)val);
+	}
+#endif
+
+#ifdef WITH_RDP_AUTH_AAD
+	cs = remmina_plugin_service->file_get_string(remminafile, "timeout");
+	if ((cs == NULL || cs[0] == '\0') &&
+	    freerdp_settings_get_bool(rfi->clientContext.context.settings, FreeRDP_GatewayArmTransport) &&
+	    freerdp_settings_get_uint32(rfi->clientContext.context.settings, FreeRDP_TcpConnectTimeout) < ARM_GATEWAY_RESPONSE_TIMEOUT) {
+		freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_TcpConnectTimeout, ARM_GATEWAY_RESPONSE_TIMEOUT);
+		REMMINA_PLUGIN_DEBUG("avd-arm: response-timeout-ms=%u", ARM_GATEWAY_RESPONSE_TIMEOUT);
 	}
 #endif
 
