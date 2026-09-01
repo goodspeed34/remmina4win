@@ -93,6 +93,7 @@ typedef struct {
 	gchar *			token_uri;
 	gchar *			expected_redirect;
 	gchar *			state;
+	gboolean		is_avd;
 	gboolean		completed;
 	gboolean		closed;
 } RemminaOAuthTransaction;
@@ -443,7 +444,9 @@ static gboolean remmina_rdp_webview_show(gpointer data)
 	GUri *authentication_uri = g_uri_parse(auth_uri, G_URI_FLAGS_NONE, NULL);
 	const gchar *authentication_host = authentication_uri ? g_uri_get_host(authentication_uri) : NULL;
 	if (!authentication_host || g_uri_get_scheme(authentication_uri) == NULL ||
-	    g_ascii_strcasecmp(g_uri_get_scheme(authentication_uri), "https") != 0) {
+	    g_ascii_strcasecmp(g_uri_get_scheme(authentication_uri), "https") != 0 ||
+	    (transaction->is_avd && !remmina_avd_cloud_for_authority(authentication_host))) {
+		REMMINA_PLUGIN_WARNING("avd-auth: refusing the sign-in window for a non-https or unrecognized authority");
 		if (authentication_uri)
 			g_uri_unref(authentication_uri);
 		oauth_transaction_complete(transaction, AUTH_CANCELLED);
@@ -666,6 +669,7 @@ static BOOL remmina_rdp_get_avd_access_token(freerdp* instance, char** token) {
 	if (g_object_get_data(G_OBJECT(gp), "oauth-transaction"))
 		goto cleanup;
 	transaction = oauth_transaction_new(gp, auth_uri, expected_redirect, oauth_state);
+	transaction->is_avd = TRUE;
 	g_object_set_data_full(G_OBJECT(gp), "oauth-transaction", oauth_transaction_ref(transaction),
 			       oauth_transaction_unref);
 	gdk_threads_add_idle_full(G_PRIORITY_DEFAULT_IDLE, remmina_rdp_webview_show,
