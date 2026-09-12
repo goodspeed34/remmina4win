@@ -68,6 +68,11 @@ void remmina_rdp_monitor_define (rfContext *rfi, guint32 *maxwidth, guint32 *max
 	*maxheight = freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight);
 
 	gint n_monitors = remmina_plugin_service->plugin_multimon_monitor_count(rfi->protocol_widget);
+	if (n_monitors == 0) {
+		REMMINA_PLUGIN_DEBUG("No new monitors definition");
+		return;
+	}
+
 	rdpMonitor* rdp_monitors = calloc(n_monitors + 1, sizeof(rdpMonitor));
 
 	GdkRectangle destgeom = { 0, 0, 0, 0 };
@@ -76,9 +81,10 @@ void remmina_rdp_monitor_define (rfContext *rfi, guint32 *maxwidth, guint32 *max
 		rdpMonitor* current = &rdp_monitors[i];
 		gboolean is_primary;
 		gint x, y, width, height, width_mm, height_mm;
+		double monitor_scale_factor;
 		current->orig_screen = i;
 		remmina_plugin_service->plugin_multimon_monitor_info(rfi->protocol_widget, i,
-			&is_primary, &x, &y, &width, &height, &width_mm, &height_mm);
+			&is_primary, &x, &y, &width, &height, &width_mm, &height_mm, &monitor_scale_factor);
 		current->x = x;
 		current->y = y;
 		current->is_primary = is_primary;
@@ -86,6 +92,8 @@ void remmina_rdp_monitor_define (rfContext *rfi, guint32 *maxwidth, guint32 *max
 		current->height = height;
 		current->attributes.physicalWidth = width_mm;
 		current->attributes.physicalHeight = height_mm;
+		current->attributes.desktopScaleFactor = monitor_scale_factor * 100 + 0.5;
+		current->attributes.deviceScaleFactor = 100;
 		destgeom.x = MIN(current->x, destgeom.x);
 		destgeom.y = MIN(current->y, destgeom.y);
 		destgeom.width = MAX(current->x+current->width, destgeom.width);

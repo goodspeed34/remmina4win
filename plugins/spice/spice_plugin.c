@@ -457,7 +457,7 @@ static void remmina_plugin_spice_send_monitors_info(RemminaProtocolWidget *gp)
 		gint index = mon_index_for_channel(i, main_index);
 		gboolean isEnabled = (gpdata->is_multimonitor || i == 0);
 		if (isEnabled) {
-			if (!remmina_plugin_service->plugin_multimon_monitor_info(gp, index, NULL, &x, &y, &width, &height, &width_mm, &height_mm))
+			if (!remmina_plugin_service->plugin_multimon_monitor_info(gp, index, NULL, &x, &y, &width, &height, &width_mm, &height_mm, NULL))
 				continue;
 			REMMINA_PLUGIN_DEBUG("sending monitor info#%d: %d,%d %dx%d", i , x, y, width, height);
 			spice_main_channel_update_display_mm(SPICE_MAIN_CHANNEL(gpdata->main_channel), i, width_mm, height_mm, FALSE);

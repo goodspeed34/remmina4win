@@ -336,6 +336,7 @@ struct rf_context {
 	/* main */
 	pthread_t remmina_plugin_thread;
 	RemminaScaleMode scale;
+	double main_monitor_phys_scale;
 	gboolean user_cancelled;
 	gboolean thread_cancelled;
 
@@ -425,3 +426,4 @@ BOOL rf_check_fds(RemminaProtocolWidget *gp);
 void rf_object_free(RemminaProtocolWidget *gp, RemminaPluginRdpUiObject *obj);
 
 void remmina_rdp_event_event_push(RemminaProtocolWidget *gp, const RemminaPluginRdpEvent *e);
+void remmina_rdp_update_phys_scale(RemminaProtocolWidget *gp);

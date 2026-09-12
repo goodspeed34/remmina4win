@@ -377,8 +377,10 @@ static BOOL rf_process_event_queue(RemminaProtocolWidget *gp)
 					else
 						dcml[i].Orientation = event->monitor_layout.desktopOrientation;
 					REMMINA_PLUGIN_DEBUG("Monitor %d orientation: %d", i, dcml[i].Orientation);
-					dcml[i].DesktopScaleFactor = event->monitor_layout.desktopScaleFactor;
-					dcml[i].DeviceScaleFactor = event->monitor_layout.deviceScaleFactor;
+					dcml[i].DesktopScaleFactor = current->attributes.desktopScaleFactor;
+					dcml[i].DeviceScaleFactor = current->attributes.deviceScaleFactor;
+					REMMINA_PLUGIN_DEBUG("Monitor %d DesktopScaleFactor: %i", i, dcml[i].DesktopScaleFactor);
+					REMMINA_PLUGIN_DEBUG("Monitor %d DeviceScaleFactor: %i", i, dcml[i].DeviceScaleFactor);
 				}
 				rfi->dispcontext->SendMonitorLayout(rfi->dispcontext, freerdp_settings_get_uint32(rfi->clientContext.context.settings, FreeRDP_MonitorCount), dcml);
 				g_free(dcml);
@@ -391,8 +393,12 @@ static BOOL rf_process_event_queue(RemminaProtocolWidget *gp)
 					dcml->Orientation = event->monitor_layout.desktopOrientation;
 					dcml->DesktopScaleFactor = event->monitor_layout.desktopScaleFactor;
 					dcml->DeviceScaleFactor = event->monitor_layout.deviceScaleFactor;
+					REMMINA_PLUGIN_DEBUG("SEND MON LAYOUT - width: %i", dcml->Width);
+					REMMINA_PLUGIN_DEBUG("SEND MON LAYOUT - height: %i", dcml->Height);
+					REMMINA_PLUGIN_DEBUG("SEND MON LAYOUT - DesktopScaleFactor: %i", event->monitor_layout.desktopScaleFactor);
+					REMMINA_PLUGIN_DEBUG("SEND MON LAYOUT - DeviceScaleFactor: %i", event->monitor_layout.deviceScaleFactor);
 					rfi->dispcontext->SendMonitorLayout(rfi->dispcontext, 1, dcml);
-					g_free(dcml); \
+					g_free(dcml);
 				}
 			}
 			break;
@@ -2935,6 +2941,8 @@ static void remmina_rdp_init(RemminaProtocolWidget *gp)
 	rfi->user_cancelled = FALSE;
 	rfi->last_x = 0;
 	rfi->last_y = 0;
+	
+	remmina_rdp_update_phys_scale(gp);
 
 	freerdp_register_addin_provider(freerdp_channels_load_static_addin_entry, 0);
 #if FREERDP_VERSION_MAJOR >= 3
@@ -3386,6 +3394,7 @@ static const RemminaProtocolSetting remmina_rdp_basic_settings[] =
 	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	    "multimon",			N_("Enable multi monitor"),		  TRUE,	 NULL,		  NULL,										NULL, NULL },
 	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	    "force_multimon",			N_("Force multi monitor when toggled"),		  TRUE,	 NULL,		  NULL,										NULL, NULL },
 	{ REMMINA_PROTOCOL_SETTING_TYPE_MONITOR_LIST,	    "monitorids",		N_("List monitor IDs"),			  TRUE, NULL,		  monitorids_tooltip,								NULL, NULL },
+	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	    "hidpi-scaling", N_("Maximum quality on HiDPI monitors"),		  TRUE,	 NULL,		  N_("On HiDPI monitors, set optimal scaling for maximum resolution"),										NULL, NULL },
 	{ REMMINA_PROTOCOL_SETTING_TYPE_RESOLUTION, "resolution",		NULL,					  FALSE, NULL,		  NULL,										NULL, NULL },
 	{ REMMINA_PROTOCOL_SETTING_TYPE_SELECT,	    "colordepth",		N_("Colour depth"),			  FALSE, colordepth_list, NULL,										NULL, NULL },
 	{ REMMINA_PROTOCOL_SETTING_TYPE_SELECT,	    "network",			N_("Network connection type"),		  FALSE, network_list,	  network_tooltip,								NULL, NULL },
@@ -3648,4 +3657,28 @@ G_MODULE_EXPORT gboolean remmina_plugin_entry(RemminaPluginService *service)
 	remmina_rdp_settings_init();
 
 	return TRUE;
+}
+
+void remmina_rdp_update_phys_scale(RemminaProtocolWidget *gp)
+{
+	TRACE_CALL(__func__);
+	rfContext *rfi = GET_PLUGIN_DATA(gp);
+	RemminaFile* remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
+
+	if (rfi == NULL)
+		return;
+
+	rfi->main_monitor_phys_scale = 1;
+
+	if (remminafile == NULL)
+		return;
+
+	if (remmina_plugin_service->file_get_int(remminafile, "hidpi-scaling", 0) != 1) {
+		return;
+	}
+
+	if (rfi->scale != REMMINA_PROTOCOL_WIDGET_SCALE_MODE_DYNRES) {
+		return;
+	}
+	rfi->main_monitor_phys_scale = remmina_plugin_service->protocol_widget_get_widget_scale(gp);
 }

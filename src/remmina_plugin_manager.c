@@ -318,6 +318,7 @@ RemminaPluginService remmina_plugin_manager_service =
 	remmina_protocol_widget_get_cacrl,
 	remmina_protocol_widget_get_clientcert,
 	remmina_protocol_widget_get_clientkey,
+	remmina_protocol_widget_get_widget_scale,
 	remmina_protocol_widget_save_cred,
 	remmina_protocol_widget_panel_show_listen,
 	remmina_widget_pool_register,
