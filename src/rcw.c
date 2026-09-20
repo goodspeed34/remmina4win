@@ -62,6 +62,7 @@
 #include "remmina_protocol_widget.h"
 #include "remmina_public.h"
 #include "remmina_scrolled_viewport.h"
+#include "remmina_screenshot.h"
 #include "remmina_unlock.h"
 #include "remmina_utils.h"
 #include "remmina_widget_pool.h"
@@ -2188,7 +2189,6 @@ static void rcw_toolbar_screenshot(GtkToolItem *toggle, RemminaConnectionWindow 
 	TRACE_CALL(__func__);
 
 	GdkPixbuf *screenshot;
-	GdkWindow *active_window;
 	cairo_t *cr;
 	gint width, height;
 	GString *pngstr;
@@ -2261,28 +2261,24 @@ static void rcw_toolbar_screenshot(GtkToolItem *toggle, RemminaConnectionWindow 
 			gtk_widget_show(dialog);
 		}
 
-		// Get the screenshot.
-		active_window = gtk_widget_get_window(GTK_WIDGET(gp));
-		width = gdk_window_get_width(active_window);
-		height = gdk_window_get_height(active_window);
-
-		screenshot = gdk_pixbuf_get_from_window(active_window, 0, 0, width, height);
-		if (screenshot == NULL)
-			g_print("gdk_pixbuf_get_from_window failed\n");
-
-		// Transfer the PixBuf in the main clipboard selection
-		if (denyclip && (g_strcmp0(denyclip, "true")))
-			gtk_clipboard_set_image(c, screenshot);
-		// Prepare the destination Cairo surface.
-		surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, width, height);
+		surface = remmina_screenshot_render(GTK_WIDGET(gp));
+		if (!surface) {
+			g_date_time_unref(date);
+			g_free(denyclip);
+			remmina_public_send_notification("remmina-screenshot-failed-id",
+				_("Screenshot failed"), _("Unable to capture the connection window."));
+			return;
+		}
 		cr = cairo_create(surface);
 
-		// Copy the source pixbuf to the surface and paint it.
-		gdk_cairo_set_source_pixbuf(cr, screenshot, 0, 0);
-		cairo_paint(cr);
-
-		// Deallocate screenshot pixbuf
-		g_object_unref(screenshot);
+		if (denyclip && (g_strcmp0(denyclip, "true"))) {
+			screenshot = gdk_pixbuf_get_from_surface(surface, 0, 0,
+				cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface));
+			if (screenshot) {
+				gtk_clipboard_set_image(c, screenshot);
+				g_object_unref(screenshot);
+			}
+		}
 	}
 
 	//home/antenore/Pictures/remmina_%p_%h_%Y  %m %d-%H%M%S.png pngname
@@ -2319,6 +2315,8 @@ static void rcw_toolbar_screenshot(GtkToolItem *toggle, RemminaConnectionWindow 
 	//Clean up and return.
 	cairo_destroy(cr);
 	cairo_surface_destroy(surface);
+	g_free(denyclip);
+	g_free(pngname);
 }
 
 static void rcw_toolbar_minimize(GtkToolItem *toggle, RemminaConnectionWindow *cnnwin)

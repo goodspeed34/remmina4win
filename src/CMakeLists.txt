@@ -93,6 +93,8 @@ list(
   "remmina_public.h"
   "remmina_scrolled_viewport.c"
   "remmina_scrolled_viewport.h"
+  "remmina_screenshot.c"
+  "remmina_screenshot.h"
   "remmina_sftp_client.c"
   "remmina_sftp_client.h"
   "remmina_sftp_plugin.c"
