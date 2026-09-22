@@ -168,6 +168,7 @@ typedef struct _RemminaPref {
 	gint			fullscreen_toolbar_delay;
 	const gchar *		grab_color;
 	gboolean		grab_color_switch;
+	gboolean		fullscreen_keyboard_grab;
 	/* In RemminaPrefDialog applet tab */
 	gboolean		applet_new_ontop;
 	gboolean		applet_hide_count;

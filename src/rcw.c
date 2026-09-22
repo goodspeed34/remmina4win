@@ -191,6 +191,11 @@ typedef struct _RemminaConnectionObject {
 	gboolean			connected;
 	gboolean			dynres_unlocked;
 
+	/* The user switched off the automatic fullscreen keyboard grab */
+	gboolean			fullscreen_grab_released;
+	/* The desktop permission to inhibit shortcuts has been checked */
+	gboolean			shortcuts_permission_checked;
+
 	gulong				deferred_open_size_allocate_handler;
 } RemminaConnectionObject;
 
@@ -608,6 +613,85 @@ static void rcw_keyboard_grab(RemminaConnectionWindow *cnnwin)
 }
 
 
+static gboolean rcw_shortcuts_inhibit_denied(void)
+{
+	/* On GNOME/Wayland the compositor asks once whether an application may
+	 * inhibit the system shortcuts and remembers the answer in the permission
+	 * store. When it was denied, grabbing silently does nothing and GNOME never
+	 * asks again. Only read the stored answer, never change it. */
+	gboolean denied = FALSE;
+#ifdef GDK_WINDOWING_WAYLAND
+	GDBusConnection *bus;
+	GVariant *ret, *perms;
+	const gchar **values;
+	gchar *key;
+
+	if (!GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()))
+		return FALSE;
+	bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+	if (!bus)
+		return FALSE;
+	ret = g_dbus_connection_call_sync(bus, "org.freedesktop.impl.portal.PermissionStore",
+					  "/org/freedesktop/impl/portal/PermissionStore",
+					  "org.freedesktop.impl.portal.PermissionStore", "Lookup",
+					  g_variant_new("(ss)", "gnome", "shortcuts-inhibitor"),
+					  G_VARIANT_TYPE("(a{sas}v)"), G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL);
+	g_object_unref(bus);
+	if (!ret)
+		return FALSE;
+	perms = g_variant_get_child_value(ret, 0);
+	key = g_strconcat(REMMINA_APP_ID, ".desktop", NULL);
+	if (g_variant_lookup(perms, key, "^a&s", &values)) {
+		denied = values[0] != NULL && g_strcmp0(values[0], "DENIED") == 0;
+		g_free(values);
+	}
+	g_free(key);
+	g_variant_unref(perms);
+	g_variant_unref(ret);
+#endif
+	return denied;
+}
+
+static void rcw_shortcuts_denied_response(void *user_data, int button)
+{
+	RemminaMessagePanel *mp = (RemminaMessagePanel *)user_data;
+	RemminaConnectionObject *cnnobj = g_object_get_data(G_OBJECT(mp), "cnnobj");
+
+	if (button == GTK_RESPONSE_YES) {
+		gchar *desktop_id = g_strconcat(REMMINA_APP_ID, ".desktop", NULL);
+		gchar *argv[] = { "gnome-control-center", "applications", desktop_id, NULL };
+		GError *err = NULL;
+		if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err)) {
+			REMMINA_DEBUG("Cannot open the GNOME settings: %s", err->message);
+			g_error_free(err);
+		}
+		g_free(desktop_id);
+	}
+	rco_destroy_message_panel(cnnobj, mp);
+}
+
+static void rco_check_shortcuts_permission(RemminaConnectionObject *cnnobj)
+{
+	RemminaMessagePanel *mp;
+
+	if (cnnobj->shortcuts_permission_checked)
+		return;
+	cnnobj->shortcuts_permission_checked = TRUE;
+	if (!rcw_shortcuts_inhibit_denied())
+		return;
+
+	mp = remmina_message_panel_new();
+	g_object_set_data(G_OBJECT(mp), "cnnobj", cnnobj);
+	remmina_message_panel_setup_question(mp,
+		_("<b>GNOME is blocking keyboard shortcuts for Remmina.</b>\n"
+		  "The Super key and other system shortcuts stay on this computer instead of\n"
+		  "reaching the remote desktop, because this permission was denied earlier.\n\n"
+		  "Open the settings to allow “Inhibit system keyboard shortcuts” for Remmina?\n"
+		  "Afterwards, leave and re-enter fullscreen."),
+		rcw_shortcuts_denied_response, mp, FALSE);
+	rco_show_message_panel(cnnobj, mp);
+}
+
 static gboolean rcw_keyboard_grab_realize(RemminaConnectionObject* cnnobj) {
 #if DEBUG_KB_GRABBING
 		REMMINA_DEBUG("DEBUG_KB_GRABBING");
@@ -631,9 +715,28 @@ static gboolean rcw_keyboard_grab_realize(RemminaConnectionObject* cnnobj) {
 #if DEBUG_KB_GRABBING
 	REMMINA_DEBUG("DEBUG_KB_GRABBING: call grab");
 #endif
+	rco_check_shortcuts_permission(cnnobj);
 	rcw_keyboard_grab(cnnobj->cnnwin);
 	cnnobj->cnnwin->priv->grab_current_status = TRUE;
 	return G_SOURCE_REMOVE;
+}
+
+static gboolean rco_is_fullscreen(RemminaConnectionObject *cnnobj)
+{
+	if (!cnnobj->cnnwin)
+		return FALSE;
+	return cnnobj->cnnwin->priv->view_mode == SCROLLED_FULLSCREEN_MODE ||
+	       cnnobj->cnnwin->priv->view_mode == VIEWPORT_FULLSCREEN_MODE;
+}
+
+static gboolean rco_keyboard_grab_wanted(RemminaConnectionObject *cnnobj)
+{
+	/* Grab when the profile asks for it, or automatically while fullscreen so that
+	 * the Super key and system shortcuts go to the remote desktop */
+	if (remmina_file_get_int(cnnobj->remmina_file, "keyboard_grab", FALSE))
+		return TRUE;
+	return remmina_pref.fullscreen_keyboard_grab && !cnnobj->fullscreen_grab_released &&
+	       rco_is_fullscreen(cnnobj);
 }
 
 static void rcw_keyboard_grab_request(RemminaConnectionObject *cnnobj, gboolean want_grab)
@@ -642,7 +745,7 @@ static void rcw_keyboard_grab_request(RemminaConnectionObject *cnnobj, gboolean 
 		return;
 
 	/* option must be activated grab */
-	if (want_grab && remmina_file_get_int(cnnobj->remmina_file, "keyboard_grab", FALSE) == FALSE)
+	if (want_grab && !rco_keyboard_grab_wanted(cnnobj))
 		return;
 	
 #if DEBUG_KB_GRABBING
@@ -2527,6 +2630,10 @@ static void rcw_toolbar_grab(GtkToolItem *toggle, RemminaConnectionWindow *cnnwi
 
 	if (cnnobj->connected){
 		remmina_file_set_int(cnnobj->remmina_file, "keyboard_grab", capture);
+		if (capture)
+			cnnobj->fullscreen_grab_released = FALSE;
+		else if (rco_is_fullscreen(cnnobj))
+			cnnobj->fullscreen_grab_released = TRUE;
 	}
 
 	rcw_keyboard_grab_request(cnnobj, capture && cnnobj->connected);
@@ -3017,7 +3124,7 @@ static void rco_update_toolbar(RemminaConnectionObject *cnnobj)
 	toolitem = priv->toolitem_grab;
 	gtk_widget_set_sensitive(GTK_WIDGET(toolitem), cnnobj->connected);
 	gtk_toggle_tool_button_set_active(GTK_TOGGLE_TOOL_BUTTON(toolitem),
-					  remmina_file_get_int(cnnobj->remmina_file, "keyboard_grab", FALSE));
+					  rco_keyboard_grab_wanted(cnnobj));
 
 	toolitem = priv->toolitem_invert_scroll;
 	if (toolitem) {
@@ -3073,7 +3180,7 @@ static void rco_update_toolbar(RemminaConnectionObject *cnnobj)
 // gtk_widget_override_background_color is deprecated, and this will be handled with GTK4 migration
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-		if (remmina_file_get_int(cnnobj->remmina_file, "keyboard_grab", FALSE)) {
+		if (rco_keyboard_grab_wanted(cnnobj)) {
 			if (remmina_pref_get_boolean("grab_color_switch")) {
 				gtk_widget_override_background_color(priv->overlay_ftb_fr, GTK_STATE_FLAG_NORMAL, &rgba);
 				format = g_strconcat("<span bgcolor=\"", bg, "\" size=\"large\"><b>(G: ON) - \%s</b></span>", NULL);
