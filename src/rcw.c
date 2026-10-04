@@ -5993,7 +5993,10 @@ static gint rcw_probe_monitors(RemminaConnectionObject *cnnobj, const gchar*moni
 			wpriv->physicalScalePc = 1;
 		}
 
-		if (monitorids == NULL && gdk_rectangle_equal(&primary_monitor_geometry, &wpriv->geometry)) {
+		GdkRectangle c = wpriv->geometry;
+		c.height = (int)(c.height * wpriv->physicalScalePc / 2 + 0.5) * 2;
+		c.width = (int)(c.width * wpriv->physicalScalePc / 2 + 0.5) * 2;
+		if (gdk_rectangle_equal(&primary_monitor_geometry, &c)) {
 			wpriv->isPrimary = 1;
 		}
 
