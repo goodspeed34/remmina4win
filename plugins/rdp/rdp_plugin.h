@@ -54,6 +54,9 @@
 #endif
 
 #include <winpr/clipboard.h>
+#if FREERDP_VERSION_MAJOR >= 3
+#include <freerdp/client/client_cliprdr_file.h>
+#endif
 
 /**
  * FREERDP_CHECK_VERSION:
@@ -146,6 +149,15 @@ struct rf_clipboard {
 	pthread_mutex_t	srv_data_mutex;
 
 	UINT32			server_html_format_id;
+
+	/* File clipboard (FreeRDP 3 only): server files are exposed locally
+	 * through a FUSE mount handled by libfreerdp-client, local files are
+	 * served to the server on FileContentsRequest */
+#if FREERDP_VERSION_MAJOR >= 3
+	CliprdrFileContext *	file;
+#endif
+	UINT32			server_file_format_id;
+	size_t			srv_data_size;
 
 	/* Stats for clipboard download */
 	struct timeval clientformatdatarequest_tv;
