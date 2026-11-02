@@ -1261,6 +1261,8 @@ CLIPRDR_FORMAT_LIST *remmina_rdp_cliprdr_get_client_format_list(RemminaProtocolW
 	GdkAtom *targets;
 	gboolean result = 0;
 	gboolean has_local_files = FALSE;
+	gboolean has_local_image = FALSE;
+	gboolean has_local_bitmap = FALSE;
 	gint loccount, srvcount;
 	gint formatId, i;
 	CLIPRDR_FORMAT *formats;
@@ -1289,11 +1291,15 @@ CLIPRDR_FORMAT_LIST *remmina_rdp_cliprdr_get_client_format_list(RemminaProtocolW
 	}
 	REMMINA_PLUGIN_DEBUG("gp=%p sending to server the following local clipboard content formats", gp);
 	if (result && loccount > 0) {
-		formats = (CLIPRDR_FORMAT *)malloc((loccount + 1) * sizeof(CLIPRDR_FORMAT));
+		formats = (CLIPRDR_FORMAT *)malloc((loccount + 2) * sizeof(CLIPRDR_FORMAT));
 		srvcount = 0;
 		for (i = 0; i < loccount; i++) {
 			formatId = remmina_rdp_cliprdr_get_format_from_gdkatom(targets[i]);
 			if (formatId != 0) {
+				if (formatId == CF_DIB || formatId == CF_DIBV5)
+					has_local_bitmap = TRUE;
+				else if (formatId == CB_FORMAT_PNG || formatId == CB_FORMAT_JPEG)
+					has_local_image = TRUE;
 				gchar *name = gdk_atom_name(targets[i]);
 				REMMINA_PLUGIN_DEBUG("     local clipboard format %s will be sent to remote as %d", name, formatId);
 				g_free(name);
@@ -1307,6 +1313,17 @@ CLIPRDR_FORMAT_LIST *remmina_rdp_cliprdr_get_client_format_list(RemminaProtocolW
 					formats[srvcount].formatName = NULL;
 				srvcount++;
 			}
+		}
+		/* Windows applications paste images via CF_DIB. Sources that only
+		 * provide image/png or image/jpeg (e.g. the GNOME screenshot tool)
+		 * would otherwise be announced with a registered format that Windows
+		 * applications do not request. get_clipboard_data() converts the
+		 * pixbuf to BMP and strips the 14 byte file header on request. */
+		if (has_local_image && !has_local_bitmap) {
+			REMMINA_PLUGIN_DEBUG("gp=%p: local clipboard has no image/bmp target, also announcing CF_DIB", gp);
+			formats[srvcount].formatId = CF_DIB;
+			formats[srvcount].formatName = NULL;
+			srvcount++;
 		}
 		if (has_local_files) {
 #if FREERDP_VERSION_MAJOR >= 3
