@@ -1479,12 +1479,34 @@ void remmina_rdp_cliprdr_get_clipboard_data(RemminaProtocolWidget *gp, RemminaPl
 			{
 				gchar *data;
 				gsize buffersize;
-				if (gdk_pixbuf_save_to_buffer(image, &data, &buffersize, "bmp", NULL, NULL) == FALSE){
+				GdkPixbuf *dib_image = image;
+				GdkPixbuf *rgb_image = NULL;
+
+				/* Some Windows applications do not accept 32 bit
+				 * BITMAPV4/BI_BITFIELDS DIBs. Send a plain 24 bit BI_RGB
+				 * DIB instead, which is also smaller for RGBA screenshots. */
+				if (gdk_pixbuf_get_has_alpha(image)) {
+					gint width = gdk_pixbuf_get_width(image);
+					gint height = gdk_pixbuf_get_height(image);
+					rgb_image = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, width, height);
+					if (rgb_image) {
+						gdk_pixbuf_fill(rgb_image, 0xFFFFFFFF);
+						gdk_pixbuf_composite(image, rgb_image, 0, 0, width, height,
+								     0, 0, 1.0, 1.0, GDK_INTERP_NEAREST, 255);
+						dib_image = rgb_image;
+					}
+				}
+				if (gdk_pixbuf_save_to_buffer(dib_image, &data, &buffersize, "bmp", NULL, NULL) == FALSE){
+					if (rgb_image)
+						g_object_unref(rgb_image);
 					break;
 				}
 				size = buffersize - 14;
 				outbuf = (UINT8 *)malloc(size);
 				memcpy(outbuf, data + 14, size);
+				g_free(data);
+				if (rgb_image)
+					g_object_unref(rgb_image);
 				g_object_unref(image);
 				break;
 			}
