@@ -1169,6 +1169,44 @@ gchar *remmina_protocol_widget_start_direct_tunnel(RemminaProtocolWidget *gp, gi
 		srv_host = g_strdup("127.0.0.1");
 	}
 
+	// Try startup command on the authenticated session before the tunnel worker
+	// thread starts, to avoid concurrent unsynchronized libssh access.
+	{
+		const gchar *tunnel_command = remmina_file_get_string(gp->priv->remmina_file, "ssh_tunnel_command");
+		if (tunnel_command != NULL && tunnel_command[0] != '\0') {
+			ssh_channel channel = ssh_channel_new(REMMINA_SSH(tunnel)->session);
+			if (channel == NULL) {
+				REMMINA_WARNING("Could not create SSH channel for tunnel startup command");
+			} else {
+				int rc = ssh_channel_open_session(channel);
+				if (rc != SSH_OK) {
+					REMMINA_WARNING("Could not open SSH session channel for tunnel startup command");
+					ssh_channel_free(channel);
+				} else {
+					rc = ssh_channel_request_exec(channel, tunnel_command);
+					if (rc != SSH_OK) {
+						REMMINA_WARNING("Could not execute tunnel startup command: %s", tunnel_command);
+						ssh_channel_close(channel);
+						ssh_channel_free(channel);
+					} else {
+						struct timeval timeout = {10, 0};
+						ssh_channel channels[2] = { channel, NULL };
+						rc = ssh_channel_select(channels, NULL, NULL, &timeout);
+						if (rc == SSH_OK) {
+							char buffer[256];
+							ssh_channel_read(channel, buffer, sizeof(buffer), 0);
+						} else {
+							REMMINA_WARNING("Timed out or failed waiting for tunnel startup command output");
+						}
+						REMMINA_DEBUG("Ran startup command");
+						ssh_channel_close(channel);
+						ssh_channel_free(channel);
+					}
+				}
+			}
+		}
+	}
+
 	REMMINA_DEBUG("Starting tunnel to: %s, port: %d", ssh_tunnel_host, ssh_tunnel_port);
 	if (!remmina_ssh_tunnel_open(tunnel, srv_host, srv_port, remmina_pref.sshtunnel_port)) {
 		g_free(srv_host);
@@ -1186,43 +1224,6 @@ gchar *remmina_protocol_widget_start_direct_tunnel(RemminaProtocolWidget *gp, gi
 	tunnel->destroy_func_callback_data = (gpointer)gp;
 
 	g_ptr_array_add(gp->priv->ssh_tunnels, tunnel);
-
-
-	//try startup command
-	ssh_channel channel;
-	int rc;
-	const gchar* tunnel_command = remmina_file_get_string(gp->priv->remmina_file, "ssh_tunnel_command");
-	if (tunnel_command != NULL){
-		channel = ssh_channel_new(REMMINA_SSH(tunnel)->session);
-		if (channel == NULL) return g_strdup_printf("127.0.0.1:%i", remmina_pref.sshtunnel_port);
-
-		rc = ssh_channel_open_session(channel);
-		if (rc != SSH_OK)
-		{
-			ssh_channel_free(channel);
-			return g_strdup_printf("127.0.0.1:%i", remmina_pref.sshtunnel_port);
-		}
-		rc = ssh_channel_request_exec(channel, tunnel_command);
-		if (rc != SSH_OK)
-		{
-			ssh_channel_close(channel);
-			ssh_channel_free(channel);
-			return g_strdup_printf("127.0.0.1:%i", remmina_pref.sshtunnel_port);
-		}
-		struct timeval timeout = {10, 0};
-		ssh_channel channels[2];
-		channels[0] = channel;
-		channels[1] = NULL;
-		rc = ssh_channel_select(channels, NULL, NULL, &timeout);
-		if (rc == SSH_OK){
-			char buffer[256];
-			ssh_channel_read(channel, buffer, sizeof(buffer), 0);
-		}
-		
-		REMMINA_DEBUG("Ran startup command");
-		ssh_channel_close(channel);
-		ssh_channel_free(channel);
-	}
 
 
 	return g_strdup_printf("127.0.0.1:%i", remmina_pref.sshtunnel_port);
