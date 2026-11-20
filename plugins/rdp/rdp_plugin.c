@@ -3051,8 +3051,11 @@ static gboolean remmina_rdp_close_connection(RemminaProtocolWidget *gp)
 	}
 
 	if (rfi->is_reconnecting) {
-		/* Special case: window closed when attempting to reconnect */
+		/* Special case: window closed when attempting to reconnect.
+		 * Also abort the attempt in progress: it can wait for a TCP connect
+		 * timeout, or for a shadowed session user to answer the consent prompt. */
 		rfi->stop_reconnecting_requested = TRUE;
+		freerdp_abort_connect_context(&rfi->clientContext.context);
 		return FALSE;
 	}
 
