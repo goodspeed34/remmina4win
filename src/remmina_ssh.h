@@ -90,6 +90,9 @@ typedef struct _RemminaSSH {
 	gchar *		tunnel_entrance_host;
 	gint		tunnel_entrance_port;
 
+	gboolean	port_explicit;	/* The port was given in the profile, it is not just the default 22 */
+	gpointer	jump_ctx;	/* ProxyJump callbacks state, see remmina_ssh.c */
+
 } RemminaSSH;
 
 gchar *remmina_ssh_identity_path(const gchar *id);
