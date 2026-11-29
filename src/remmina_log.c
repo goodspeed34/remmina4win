@@ -204,6 +204,29 @@ void remmina_log_print(const gchar *text)
 	IDLE_ADD(remmina_log_print_real, g_strdup(text));
 }
 
+#ifndef G_LOG_DOMAIN
+#define G_LOG_DOMAIN "remmina"
+#endif
+
+static gboolean remmina_log_level_is_enabled(GLogLevelFlags log_level)
+{
+#if GLIB_CHECK_VERSION(2, 68, 0)
+	return !g_log_writer_default_would_drop(log_level, G_LOG_DOMAIN);
+#else
+	if ((log_level & (G_LOG_LEVEL_DEBUG | G_LOG_LEVEL_INFO)) != 0) {
+		const gchar *domains = g_getenv("G_MESSAGES_DEBUG");
+		if (domains == NULL) {
+			return FALSE;
+		}
+		if (strcmp(domains, "all") == 0 || strstr(domains, G_LOG_DOMAIN) != NULL) {
+			return TRUE;
+		}
+		return FALSE;
+	}
+	return TRUE;
+#endif
+}
+
 void remmina_log_file_append(gchar *text) {
 	gchar *log_filename = g_build_filename(g_get_tmp_dir(), LOG_FILE_NAME, NULL);
 	FILE *log_file = fopen(log_filename, "a");
@@ -229,7 +252,9 @@ void _remmina_info(const gchar *fmt, ...)
 	va_end(args);
 
 	// Append text to remmina_log_file.log
-	remmina_log_file_append(text);
+	if (remmina_log_level_is_enabled(G_LOG_LEVEL_INFO)) {
+		remmina_log_file_append(text);
+	}
 
 	// always appends newline
 	g_info ("%s", text);
@@ -255,7 +280,9 @@ void _remmina_message(const gchar *fmt, ...)
 	va_end(args);
 
 	// Append text to remmina_log_file.log
-	remmina_log_file_append(text);
+	if (remmina_log_level_is_enabled(G_LOG_LEVEL_MESSAGE)) {
+		remmina_log_file_append(text);
+	}
 
 	// always appends newline
 	g_message ("%s", text);
@@ -287,7 +314,9 @@ void _remmina_debug(const gchar *fun, const gchar *fmt, ...)
 	va_end(args);
 
 	// Append text to remmina_log_file.log
-	remmina_log_file_append(text);
+	if (remmina_log_level_is_enabled(G_LOG_LEVEL_DEBUG)) {
+		remmina_log_file_append(text);
+	}
 
 	g_autofree gchar *buf = g_strconcat("(", fun, ") - ", text, NULL);
 	g_free(text);
@@ -317,7 +346,9 @@ void _remmina_warning(const gchar *fun, const gchar *fmt, ...)
 	va_end(args);
 
 	// Append text to remmina_log_file.log
-	remmina_log_file_append(text);
+	if (remmina_log_level_is_enabled(G_LOG_LEVEL_WARNING)) {
+		remmina_log_file_append(text);
+	}
 
 	g_autofree gchar *buf = g_strconcat("(", fun, ") - ", text, NULL);
 	g_free(text);
@@ -345,7 +376,10 @@ void _remmina_audit(const gchar *fun, const gchar *fmt, ...)
 	va_end(args);
 
 	// Append text to remmina_log_file.log
-	remmina_log_file_append(text);
+	GLogLevelFlags level = remmina_pref_get_boolean("audit") ? G_LOG_LEVEL_MESSAGE : G_LOG_LEVEL_DEBUG;
+	if (remmina_log_level_is_enabled(level)) {
+		remmina_log_file_append(text);
+	}
 
 #if GLIB_CHECK_VERSION(2,62,0)
 	GDateTime* tv = g_date_time_new_now_local();
@@ -394,7 +428,9 @@ void _remmina_error(const gchar *fun, const gchar *fmt, ...)
 	va_end(args);
 
 	// Append text to remmina_log_file.log
-	remmina_log_file_append(text);
+	if (remmina_log_level_is_enabled(G_LOG_LEVEL_ERROR)) {
+		remmina_log_file_append(text);
+	}
 
 	g_autofree gchar *buf = g_strconcat("(", fun, ") - ", text, NULL);
 	g_free(text);
@@ -424,7 +460,9 @@ void _remmina_critical(const gchar *fun, const gchar *fmt, ...)
 	va_end(args);
 
 	// Append text to remmina_log_file.log
-	remmina_log_file_append(text);
+	if (remmina_log_level_is_enabled(G_LOG_LEVEL_CRITICAL)) {
+		remmina_log_file_append(text);
+	}
 
 	g_autofree gchar *buf = g_strconcat("(", fun, ") - ", text, NULL);
 	g_free(text);
