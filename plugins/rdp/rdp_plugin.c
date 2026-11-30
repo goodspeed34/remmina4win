@@ -2374,6 +2374,20 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 		g_free(p);
 	}
 
+#if FREERDP_CHECK_VERSION(3, 6, 0)
+	if (remmina_plugin_service->file_get_int(remminafile, "sharecamera", FALSE)) {
+		/* A missing addin makes drdynvc fail to load every dynamic channel */
+		if (freerdp_load_channel_addin_entry("rdpecam", NULL, NULL, FREERDP_ADDIN_CHANNEL_DYNAMIC)) {
+			CLPARAM *d[1];
+
+			d[0] = "rdpecam";
+			freerdp_client_add_dynamic_channel(rfi->clientContext.context.settings, 1, d);
+		} else {
+			REMMINA_PLUGIN_WARNING("Camera redirection is not available: FreeRDP was built without the rdpecam channel");
+		}
+	}
+#endif
+
 	cs = remmina_plugin_service->file_get_string(remminafile, "vc");
 	if (cs != NULL && cs[0] != '\0') {
 		CLPARAM **p;
@@ -3453,6 +3467,9 @@ static const RemminaProtocolSetting remmina_rdp_advanced_settings[] =
 	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	  "sharesmartcard",	    N_("Share a smart card"),				 TRUE,	NULL,		  NULL														 },
 #if FREERDP_CHECK_VERSION(3, 25, 0)
 	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	  "sharewebauthn",	    N_("Share WebAuthn (FIDO2) credentials"),		 TRUE,	NULL,		  NULL														 },
+#endif
+#if FREERDP_CHECK_VERSION(3, 6, 0)
+	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	  "sharecamera",	    N_("Share cameras"),				 TRUE,	NULL,		  NULL														 },
 #endif
 	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	  "disableclipboard",	    N_("Turn off clipboard sync"),			 TRUE,	NULL,		  NULL														 },
 	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	  "cert_ignore",	    N_("Ignore certificate"),				 TRUE,	NULL,		  NULL														 },
