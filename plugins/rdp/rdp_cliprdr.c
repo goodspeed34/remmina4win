@@ -1333,9 +1333,9 @@ CLIPRDR_FORMAT_LIST *remmina_rdp_cliprdr_get_client_format_list(RemminaProtocolW
 				formats[srvcount].formatId = formatId;
 				/* Registered formats are identified by name, not by id */
 				if (formatId == CB_FORMAT_PNG)
-					formats[srvcount].formatName = "image/png";
+					formats[srvcount].formatName = "PNG";
 				else if (formatId == CB_FORMAT_JPEG)
-					formats[srvcount].formatName = "image/jpeg";
+					formats[srvcount].formatName = "JFIF";
 				else
 					formats[srvcount].formatName = NULL;
 				srvcount++;
@@ -1495,12 +1495,32 @@ void remmina_rdp_cliprdr_get_clipboard_data(RemminaProtocolWidget *gp, RemminaPl
 			{
 				gchar *data;
 				gsize buffersize;
-				if (gdk_pixbuf_save_to_buffer(image, &data, &buffersize, "bmp", NULL, NULL) == FALSE){
+				GdkPixbuf *bmp_image = image;
+				GdkPixbuf *rgb_image = NULL;
+				/* CF_DIB (0x0008) expects a 24-bit BITMAPINFOHEADER; gdk-pixbuf2 with glycin
+				 * writes a 32-bit BITMAPV4HEADER (BI_BITFIELDS) when an alpha channel is present. */
+				if (ui->clipboard.format == CF_DIB && gdk_pixbuf_get_has_alpha(image)) {
+					int w = gdk_pixbuf_get_width(image);
+					int h = gdk_pixbuf_get_height(image);
+					rgb_image = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, w, h);
+					if (rgb_image) {
+						gdk_pixbuf_fill(rgb_image, 0xffffffff);
+						gdk_pixbuf_composite(image, rgb_image, 0, 0, w, h, 0, 0, 1.0, 1.0, GDK_INTERP_NEAREST, 255);
+						bmp_image = rgb_image;
+					}
+				}
+				if (gdk_pixbuf_save_to_buffer(bmp_image, &data, &buffersize, "bmp", NULL, NULL) == FALSE) {
+					g_clear_object(&rgb_image);
+					g_object_unref(image);
 					break;
 				}
-				size = buffersize - 14;
-				outbuf = (UINT8 *)malloc(size);
-				memcpy(outbuf, data + 14, size);
+				g_clear_object(&rgb_image);
+				if (buffersize > 14) {
+					size = buffersize - 14;
+					outbuf = (UINT8 *)malloc(size);
+					memcpy(outbuf, data + 14, size);
+				}
+				g_free(data);
 				g_object_unref(image);
 				break;
 			}
