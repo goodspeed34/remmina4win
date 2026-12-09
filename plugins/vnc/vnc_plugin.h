@@ -51,10 +51,10 @@
 #endif
 
 #define REMMINA_PLUGIN_INFO(fmt, ...) \
-		remmina_plugin_service->_remmina_info(__func__, fmt, ##__VA_ARGS__)
+		remmina_plugin_service->_remmina_info(fmt, ##__VA_ARGS__)
 
 #define REMMINA_PLUGIN_MESSAGE(fmt, ...) \
-		remmina_plugin_service->_remmina_message(__func, fmt, ##__VA_ARGS__)
+		remmina_plugin_service->_remmina_message(fmt, ##__VA_ARGS__)
 
 #define REMMINA_PLUGIN_DEBUG(fmt, ...) \
 		remmina_plugin_service->_remmina_debug(__func__, fmt, ##__VA_ARGS__)
@@ -76,6 +76,30 @@
         (LIBVNC_INT_MAJOR == (major) && LIBVNC_INT_MINOR > (minor)) || \
         (LIBVNC_INT_MAJOR == (major) && LIBVNC_INT_MINOR == (minor) && \
          LIBVNC_INT_PATCH >= (patchlevel)))
+
+#ifndef rfbEncodingExtDesktopSize
+#define rfbEncodingExtDesktopSize 0xFFFFFECC
+#endif
+
+#ifndef sz_rfbExtDesktopScreen
+typedef struct rfbExtDesktopScreen {
+	uint32_t id;
+	uint16_t x;
+	uint16_t y;
+	uint16_t width;
+	uint16_t height;
+	uint32_t flags;
+} rfbExtDesktopScreen;
+#define sz_rfbExtDesktopScreen (16)
+#endif
+
+#ifndef sz_rfbExtDesktopSizeMsg
+typedef struct rfbExtDesktopSizeMsg {
+	uint8_t numberOfScreens;
+	uint8_t pad[3];
+} rfbExtDesktopSizeMsg;
+#define sz_rfbExtDesktopSizeMsg (4)
+#endif
 
 typedef struct _RemminaPluginVncData {
 	/* Whether the user requests to connect/disconnect */

@@ -415,7 +415,7 @@ static void remmina_plugin_vnc_update_quality(rfbClient *cl, gint quality)
 		break;
 	case 0:
 	default:
-		// bpp8 and tight encoding is not supported in libvnc
+ 	/* bpp8 and tight encoding is not supported in libvnc */
 		cl->appData.useBGR233 = 1;
 		cl->appData.encodingsString = "copyrect zrle ultra zlib hextile corre rre raw";
 		cl->appData.qualityLevel = 1;
@@ -697,10 +697,11 @@ static rfbBool remmina_plugin_vnc_handle_encoding(rfbClient *cl, rfbFramebufferU
 	RemminaPluginVncData *gpdata = GET_PLUGIN_DATA(gp);
 	rfbClient *client = cl;
 
-		REMMINA_PLUGIN_DEBUG("VNC: Received encoding %d at %dx%d (%dx%d)", rect->encoding, rect->r.x, rect->r.y, rect->r.w, rect->r.h);
+	REMMINA_PLUGIN_DEBUG("VNC: Received encoding %d at %dx%d (%dx%d)", rect->encoding, rect->r.x, rect->r.y, rect->r.w, rect->r.h);
 
-		if (rect->encoding == rfbEncodingExtDesktopSize) {
+	if (rect->encoding == rfbEncodingExtDesktopSize) {
 		rfbExtDesktopSizeMsg msg;
+		int i;
 		if (!ReadFromRFBServer(cl, (char *)&msg, sz_rfbExtDesktopSizeMsg))
 			return FALSE;
 
@@ -708,7 +709,7 @@ static rfbBool remmina_plugin_vnc_handle_encoding(rfbClient *cl, rfbFramebufferU
 		gpdata->num_remote_monitors = msg.numberOfScreens;
 		gpdata->remote_monitors = g_new0(rfbExtDesktopScreen, msg.numberOfScreens);
 
-		for (int i = 0; i < msg.numberOfScreens; i++) {
+		for (i = 0; i < msg.numberOfScreens; i++) {
 			if (!ReadFromRFBServer(cl, (char *)&gpdata->remote_monitors[i], sz_rfbExtDesktopScreen))
 				return FALSE;
 			gpdata->remote_monitors[i].x = rfbClientSwap16IfLE(gpdata->remote_monitors[i].x);
@@ -722,7 +723,7 @@ static rfbBool remmina_plugin_vnc_handle_encoding(rfbClient *cl, rfbFramebufferU
 	return FALSE;
 }
 
-static int ext_desktop_encodings[] = { rfbEncodingExtDesktopSize, 0 };
+	static int ext_desktop_encodings[] = { (int)rfbEncodingExtDesktopSize, 0 };
 static rfbClientProtocolExtension vnc_ext_desktop_extension = {
 	ext_desktop_encodings,
 	remmina_plugin_vnc_handle_encoding,
@@ -741,18 +742,18 @@ static void remmina_plugin_vnc_setup_fallback_monitors(RemminaProtocolWidget *gp
 
 	REMMINA_PLUGIN_DEBUG("VNC: Setting up smart fallback monitors for %dx%d desktop", cl->width, cl->height);
 	
-	// Based on the user's specific 4250x3314 diagonal layout:
-	// Mon 1 (External): 1920x1080 at 0,0
-	// Mon 2 (Retina):   2560x1440 at (4250-2560), (3314-1440) = 1690, 1874
+	/* Based on the user's specific 4250x3314 diagonal layout:
+	   Mon 1 (External): 1920x1080 at 0,0
+	   Mon 2 (Retina):   2560x1440 at (4250-2560), (3314-1440) = 1690, 1874 */
 	
 	gpdata->num_remote_monitors = 2;
 	gpdata->remote_monitors = g_new0(rfbExtDesktopScreen, 2);
 
 	if (cl->width == 4250 && cl->height == 3314) {
-		// Exact match for the user's identified layout (1920x1080 External + 2880x1800 Retina)
-		// Based on the diagonal split 4250x3314:
-		// External: 0,0 1920x1080
-		// Retina: (4250-2880)=1370, (3314-1800)=1514 2880x1800
+		/* Exact match for the user's identified layout (1920x1080 External + 2880x1800 Retina)
+		   Based on the diagonal split 4250x3314:
+		   External: 0,0 1920x1080
+		   Retina: (4250-2880)=1370, (3314-1800)=1514 2880x1800 */
 		gpdata->remote_monitors[0].x = 0;
 		gpdata->remote_monitors[0].y = 0;
 		gpdata->remote_monitors[0].width = 1920;
@@ -764,7 +765,7 @@ static void remmina_plugin_vnc_setup_fallback_monitors(RemminaProtocolWidget *gp
 		gpdata->remote_monitors[1].height = 2314;
 		REMMINA_PLUGIN_DEBUG("VNC: Applied Catch-all 3550x2314 for Retina area (Extreme Offset)");
 	} else {
-		// Generic diagonal fallback for other resolutions
+		/* Generic diagonal fallback for other resolutions */
 		gpdata->remote_monitors[0].x = 0;
 		gpdata->remote_monitors[0].y = 0;
 		gpdata->remote_monitors[0].width = cl->width * 0.6;
@@ -793,7 +794,7 @@ static void remmina_plugin_vnc_rfb_updatefb(rfbClient *cl, int x, int y, int w, 
 	LOCK_BUFFER(TRUE)
 
 	if (w >= 1 || h >= 1) {
-		width = cl->width; // Use actual rfbClient width for buffer indexing
+		width = cl->width; /* Use actual rfbClient width for buffer indexing */
 		bytesPerPixel = cl->format.bitsPerPixel / 8;
 		rowstride = cairo_image_surface_get_stride(gpdata->rgb_buffer);
 		cairo_surface_flush(gpdata->rgb_buffer);
@@ -842,7 +843,7 @@ static gboolean remmina_plugin_vnc_queue_cuttext(RemminaPluginVncCuttextParam *p
 
 	if (GTK_IS_WIDGET(gp) && gpdata->connected) {
 		t = g_date_time_new_now_utc();
-		diff = g_date_time_difference(t, gpdata->clipboard_timer) / 100000; // tenth of second
+  diff = g_date_time_difference(t, gpdata->clipboard_timer) / 100000; /* tenth of second */
 		if (diff >= 10) {
 			g_date_time_unref(gpdata->clipboard_timer);
 			gpdata->clipboard_timer = t;
@@ -1267,7 +1268,7 @@ static gboolean remmina_plugin_vnc_main_loop(RemminaProtocolWidget *gp)
 handle_buffered:
 		if (!HandleRFBServerMessage(cl)) {
 			gpdata->running = FALSE;
-			// TCP_USER_TIMEOUT should handle connection timeout
+			/* TCP_USER_TIMEOUT should handle connection timeout */
 			remmina_plugin_service->protocol_plugin_set_error(gp, "VNC connection timed out");
 			if (gpdata->connected && !remmina_plugin_service->protocol_plugin_is_closed(gp)) {
 				remmina_plugin_service->protocol_plugin_signal_connection_closed(gp);
@@ -1433,7 +1434,7 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 			REMMINA_PLUGIN_DEBUG("VNC: rfbInitClient successful. Desktop size: %dx%d", cl->width, cl->height);
 			if (cl->sock) {
 #ifdef HAVE_NETINET_TCP_H
-				// SO_KEEPALIVE = good connection should not be closed due to inactivity
+				/* SO_KEEPALIVE = good connection should not be closed due to inactivity */
 				optval = 1;
 				if (setsockopt(cl->sock, SOL_SOCKET, SO_KEEPALIVE, &optval, sizeof(optval)) < 0) {
 					REMMINA_PLUGIN_DEBUG("TCP KeepAlive not set");
@@ -1449,8 +1450,8 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 				else {
 					REMMINA_PLUGIN_DEBUG("TCP_USER_TIMEOUT set to %i seconds", optval/1000);
 				}
-#endif // TCP_USER_TIMEOUT
-#endif // HAVE_NETINET_TCP_H
+#endif /* TCP_USER_TIMEOUT */
+#endif /* HAVE_NETINET_TCP_H */
 			}
 			else {
 				REMMINA_PLUGIN_DEBUG("Unable to set socket TCP settings");
@@ -1501,7 +1502,7 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 		REMMINA_PLUGIN_DEBUG("Client not connected with error: %s", vnc_error);
 		if (cl && !gpdata->auth_called && !(remmina_plugin_service->protocol_plugin_has_error(gp))){
 			if (remmina_plugin_service->file_get_int(remminafile, "closeonfailure", FALSE)){
-				//Do nothing to close immediately
+				/* Do nothing to close immediately */
 			}
 			else{
 				remmina_plugin_service->protocol_plugin_set_error(gp, "%s", vnc_error);
@@ -1729,6 +1730,7 @@ static gboolean remmina_plugin_vnc_on_key(GtkWidget *widget, GdkEventKey *event,
 	RemminaKeyVal *k;
 	guint event_keyval;
 	guint keyval;
+	guint i;
 
 	if (!gpdata->connected || !gpdata->client)
 		return FALSE;
@@ -1744,7 +1746,7 @@ static gboolean remmina_plugin_vnc_on_key(GtkWidget *widget, GdkEventKey *event,
 
 	event_keyval = event->keyval;
 	if (event->type == GDK_KEY_RELEASE) {
-		for (int i = 0; i < gpdata->pressed_keys->len; i++) {
+		for (i = 0; i < gpdata->pressed_keys->len; i++) {
 			k = g_ptr_array_index(gpdata->pressed_keys, i);
 			if (k->keycode == event->hardware_keycode) {
 				event_keyval = k->keyval;
@@ -1784,7 +1786,7 @@ static void remmina_plugin_vnc_on_cuttext_request(GtkClipboard *clipboard, const
 	if (text) {
 		/* A timer (1 second) to avoid clipboard "loopback": text cut out from VNC won’t paste back into VNC */
 		t = g_date_time_new_now_utc();
-		diff = g_date_time_difference(t, gpdata->clipboard_timer) / 100000; // tenth of second
+  diff = g_date_time_difference(t, gpdata->clipboard_timer) / 100000; /* tenth of second */
 		if (diff < 10)
 			return;
 		g_date_time_unref(gpdata->clipboard_timer);
@@ -2014,7 +2016,7 @@ static void remmina_plugin_vnc_call_feature(RemminaProtocolWidget *gp, const Rem
 		}
 		REMMINA_PLUGIN_DEBUG("VNC: Multi-monitor feature called. num_remote_monitors=%d, current=%d", gpdata->num_remote_monitors, gpdata->current_monitor);
 		if (gpdata->num_remote_monitors > 0) {
-			// Cycle order: 0 (Full) -> 2 (Retina/Mon2) -> 1 (External/Mon1)
+			/* Cycle order: 0 (Full) -> 2 (Retina/Mon2) -> 1 (External/Mon1) */
 			if (gpdata->current_monitor == 0) gpdata->current_monitor = 2;
 			else if (gpdata->current_monitor == 2) gpdata->current_monitor = 1;
 			else gpdata->current_monitor = 0;
@@ -2026,7 +2028,7 @@ static void remmina_plugin_vnc_call_feature(RemminaProtocolWidget *gp, const Rem
 				remmina_plugin_service->protocol_plugin_set_width(gp, gpdata->remote_monitors[gpdata->current_monitor - 1].width);
 				remmina_plugin_service->protocol_plugin_set_height(gp, gpdata->remote_monitors[gpdata->current_monitor - 1].height);
 			}
-			REMMINA_PLUGIN_DEBUG("VNC: Set protocol width/height to %dx%d", 
+			REMMINA_PLUGIN_DEBUG("VNC: Set protocol width/height to %dx%d",
 				remmina_plugin_service->protocol_plugin_get_width(gp),
 				remmina_plugin_service->protocol_plugin_get_height(gp));
 			remmina_plugin_service->protocol_plugin_desktop_resize(gp);
@@ -2046,7 +2048,7 @@ static void remmina_plugin_vnc_call_feature(RemminaProtocolWidget *gp, const Rem
 		remmina_plugin_vnc_update_colordepth(client,
 						     remmina_plugin_service->file_get_int(remminafile, "colordepth", 32));
 		SetFormatAndEncodings(client);
-		//Need to clear away old and reallocate if we're increasing bpp 
+		/* Need to clear away old and reallocate if we're increasing bpp */
 		if (client->format.bitsPerPixel > previous_bpp){
 			remmina_plugin_vnc_rfb_allocfb((rfbClient *)(gpdata->client));
 			SendFramebufferUpdateRequest((rfbClient *)(gpdata->client), 0, 0,
@@ -2185,7 +2187,7 @@ static gboolean remmina_plugin_vnc_inject_button(gpointer data)
 
 	GtkWidget *toolbar = find_toolbar(toplevel);
 	if (toolbar) {
-		// Check if button already exists
+		/* Check if button already exists */
 		gboolean found = FALSE;
 		GList *children = gtk_container_get_children(GTK_CONTAINER(toolbar));
 		GList *l;
@@ -2321,7 +2323,7 @@ static gchar aspect_ratio_tooltip[] =
 	   "\n"
 	   "  • The aspect ratio should be entered as a decimal number, e.g. 1.777\n"
 	   "  • 16:9 corresponds roughly to 1.7777, 4:3 corresponds roughly to 1.333\n"
-	   "  • The default value of 0 does not enforce any aspect ratio");	   
+	   "  • The default value of 0 does not enforce any aspect ratio");
 
 static gchar vncencodings_tooltip[] =
 	N_("Overriding the pre-set VNC encoding quality:\n"
@@ -2335,7 +2337,7 @@ static gchar vncencodings_tooltip[] =
 static gchar vnc_timeout_tooltip[] =
     N_("VNC timeout length in seconds\n"
 	   "  • This timeout controls how long the client will try to contact the server before dropping the connection");
-#endif // TCP_USER_TIMEOUT	   
+#endif /* TCP_USER_TIMEOUT	    */
 
 /* Array of RemminaProtocolSetting for basic settings.
  * Each item is composed by:
@@ -2366,7 +2368,7 @@ static const RemminaProtocolSetting remmina_plugin_vnc_basic_settings[] =
 	{ REMMINA_PROTOCOL_SETTING_TYPE_END,      NULL,         NULL,                FALSE, NULL,            NULL,	           NULL, NULL }
 };
 
-// Same as above.
+/* Same as above. */
 static const RemminaProtocolSetting remmina_plugin_vnci_basic_settings[] =
 {
 	{ REMMINA_PROTOCOL_SETTING_TYPE_TEXT,	  "listenport", N_("Listen on port"), FALSE, NULL,	          vnciport_tooltip, NULL, NULL},
@@ -2393,7 +2395,7 @@ static const RemminaProtocolSetting remmina_plugin_vnc_advanced_settings[] =
 	{ REMMINA_PROTOCOL_SETTING_TYPE_TEXT,  "aspect_ratio", N_("Dynamic resolution enforced aspect ratio"), FALSE, NULL, aspect_ratio_tooltip },
 #ifdef TCP_USER_TIMEOUT
 	{ REMMINA_PROTOCOL_SETTING_TYPE_INT,  "vnc_timeout", N_("TCP_USER_TIMEOUT length (seconds)"), FALSE, NULL, vnc_timeout_tooltip },
-#endif // TCP_USER_TIMEOUT
+#endif /* TCP_USER_TIMEOUT */
 	{ REMMINA_PROTOCOL_SETTING_TYPE_FILE,  "cacert", N_("CA certificate file"), FALSE, NULL, N_("CA certificate file for X509 authorization") },
 	{ REMMINA_PROTOCOL_SETTING_TYPE_FILE,  "cacrl", N_("CA certificate revocation list file"), FALSE, NULL, N_("CA certificate revocation list file for X509 authorization") },
 	{ REMMINA_PROTOCOL_SETTING_TYPE_FILE,  "clientcert", N_("Client certificate file"), FALSE, NULL, N_("Client certificate file for CA X509 authorization") },
@@ -2435,48 +2437,48 @@ static const RemminaProtocolFeature remmina_plugin_vnc_features[] =
 /* Protocol plugin definition and features */
 static RemminaProtocolPlugin remmina_plugin_vnc =
 {
-	REMMINA_PLUGIN_TYPE_PROTOCOL,                   // Type
-	VNC_PLUGIN_NAME,                                // Name
-	VNC_PLUGIN_DESCRIPTION,                         // Description
-	GETTEXT_PACKAGE,                                // Translation domain
-	VNC_PLUGIN_VERSION,                             // Version number
-	VNC_PLUGIN_APPICON,                             // Icon for normal connection
-	VNC_PLUGIN_SSH_APPICON,                         // Icon for SSH connection
-	remmina_plugin_vnc_basic_settings,              // Array for basic settings
-	remmina_plugin_vnc_advanced_settings,           // Array for advanced settings
-	REMMINA_PROTOCOL_SSH_SETTING_TUNNEL,            // SSH settings type
-	remmina_plugin_vnc_features,                    // Array for available features
-	remmina_plugin_vnc_init,                        // Plugin initialization
-	remmina_plugin_vnc_open_connection,             // Plugin open connection
-	remmina_plugin_vnc_close_connection,            // Plugin close connection
-	remmina_plugin_vnc_query_feature,               // Query for available features
-	remmina_plugin_vnc_call_feature,                // Call a feature
-	remmina_plugin_vnc_keystroke                    // Send a keystroke
+	REMMINA_PLUGIN_TYPE_PROTOCOL,                   /* Type */
+	VNC_PLUGIN_NAME,                                /* Name */
+	VNC_PLUGIN_DESCRIPTION,                         /* Description */
+	GETTEXT_PACKAGE,                                /* Translation domain */
+	VNC_PLUGIN_VERSION,                             /* Version number */
+	VNC_PLUGIN_APPICON,                             /* Icon for normal connection */
+	VNC_PLUGIN_SSH_APPICON,                         /* Icon for SSH connection */
+	remmina_plugin_vnc_basic_settings,              /* Array for basic settings */
+	remmina_plugin_vnc_advanced_settings,           /* Array for advanced settings */
+	REMMINA_PROTOCOL_SSH_SETTING_TUNNEL,            /* SSH settings type */
+	remmina_plugin_vnc_features,                    /* Array for available features */
+	remmina_plugin_vnc_init,                        /* Plugin initialization */
+	remmina_plugin_vnc_open_connection,             /* Plugin open connection */
+	remmina_plugin_vnc_close_connection,            /* Plugin close connection */
+	remmina_plugin_vnc_query_feature,               /* Query for available features */
+	remmina_plugin_vnc_call_feature,                /* Call a feature */
+	remmina_plugin_vnc_keystroke                    /* Send a keystroke */
 };
 
 /* Protocol plugin definition and features */
 static RemminaProtocolPlugin remmina_plugin_vnci =
 {
-	REMMINA_PLUGIN_TYPE_PROTOCOL,                   // Type
-	VNCI_PLUGIN_NAME,                               // Name
-	VNCI_PLUGIN_DESCRIPTION,                        // Description
-	GETTEXT_PACKAGE,                                // Translation domain
-	VERSION,                                        // Version number
-	VNCI_PLUGIN_APPICON,                            // Icon for normal connection
-	VNCI_PLUGIN_SSH_APPICON,                        // Icon for SSH connection
-	remmina_plugin_vnci_basic_settings,             // Array for basic settings
-	remmina_plugin_vnc_advanced_settings,           // Array for advanced settings
-	REMMINA_PROTOCOL_SSH_SETTING_REVERSE_TUNNEL,    // SSH settings type
-	remmina_plugin_vnc_features,                    // Array for available features
-	remmina_plugin_vnc_init,                        // Plugin initialization
-	remmina_plugin_vnc_open_connection,             // Plugin open connection
-	remmina_plugin_vnc_close_connection,            // Plugin close connection
-	remmina_plugin_vnc_query_feature,               // Query for available features
-	remmina_plugin_vnc_call_feature,                // Call a feature
-	remmina_plugin_vnc_keystroke,                   // Send a keystroke
-	NULL,                                           // No screenshot support available
-	NULL,                                           // RCW map event
-	NULL                                            // RCW unmap event
+	REMMINA_PLUGIN_TYPE_PROTOCOL,                   /* Type */
+	VNCI_PLUGIN_NAME,                               /* Name */
+	VNCI_PLUGIN_DESCRIPTION,                        /* Description */
+	GETTEXT_PACKAGE,                                /* Translation domain */
+	VERSION,                                        /* Version number */
+	VNCI_PLUGIN_APPICON,                            /* Icon for normal connection */
+	VNCI_PLUGIN_SSH_APPICON,                        /* Icon for SSH connection */
+	remmina_plugin_vnci_basic_settings,             /* Array for basic settings */
+	remmina_plugin_vnc_advanced_settings,           /* Array for advanced settings */
+	REMMINA_PROTOCOL_SSH_SETTING_REVERSE_TUNNEL,    /* SSH settings type */
+	remmina_plugin_vnc_features,                    /* Array for available features */
+	remmina_plugin_vnc_init,                        /* Plugin initialization */
+	remmina_plugin_vnc_open_connection,             /* Plugin open connection */
+	remmina_plugin_vnc_close_connection,            /* Plugin close connection */
+	remmina_plugin_vnc_query_feature,               /* Query for available features */
+	remmina_plugin_vnc_call_feature,                /* Call a feature */
+	remmina_plugin_vnc_keystroke,                   /* Send a keystroke */
+	NULL,                                           /* No screenshot support available */
+	NULL,                                           /* RCW map event */
+	NULL                                            /* RCW unmap event */
 };
 
 G_MODULE_EXPORT gboolean remmina_plugin_entry(RemminaPluginService *service);
