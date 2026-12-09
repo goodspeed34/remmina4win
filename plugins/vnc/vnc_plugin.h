@@ -116,6 +116,10 @@ typedef struct _RemminaPluginVncData {
 	pthread_mutex_t		buffer_mutex;
 
 	float		scroll_x_accumulator, scroll_y_accumulator;
+	
+	gint			num_remote_monitors;
+	rfbExtDesktopScreen *remote_monitors;
+	gint			current_monitor;
 
 } RemminaPluginVncData;
 
