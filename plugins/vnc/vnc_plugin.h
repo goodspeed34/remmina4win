@@ -78,7 +78,7 @@
          LIBVNC_INT_PATCH >= (patchlevel)))
 
 #ifndef rfbEncodingExtDesktopSize
-#define rfbEncodingExtDesktopSize 0xFFFFFECC
+#define rfbEncodingExtDesktopSize (-308)
 #endif
 
 #ifndef sz_rfbExtDesktopScreen

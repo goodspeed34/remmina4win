@@ -723,7 +723,7 @@ static rfbBool remmina_plugin_vnc_handle_encoding(rfbClient *cl, rfbFramebufferU
 	return FALSE;
 }
 
-	static int ext_desktop_encodings[] = { (int)rfbEncodingExtDesktopSize, 0 };
+static int ext_desktop_encodings[] = { rfbEncodingExtDesktopSize, 0 };
 static rfbClientProtocolExtension vnc_ext_desktop_extension = {
 	ext_desktop_encodings,
 	remmina_plugin_vnc_handle_encoding,
