@@ -42,7 +42,7 @@
 G_BEGIN_DECLS
 
 
-void remmina_rdp_event_init(RemminaProtocolWidget *gp);
+gboolean remmina_rdp_event_init(RemminaProtocolWidget *gp);
 void remmina_rdp_event_uninit(RemminaProtocolWidget *gp);
 void remmina_rdp_event_update_scale(RemminaProtocolWidget *gp);
 void remmina_rdp_event_unfocus(RemminaProtocolWidget *gp);
