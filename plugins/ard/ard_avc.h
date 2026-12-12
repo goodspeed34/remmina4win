@@ -48,17 +48,36 @@ typedef struct {
 #define ARD_H264_NAL_FU_B     29
 #define ARD_APPLE_CONFIG_MARK 0x92
 
-/* Reassemble an access unit (RTP payloads, in arrival order) into
- * complete H.264 NALs. Returns a GPtrArray of GByteArray, or NULL if no
- * NAL was produced. Caller frees the array and its elements. */
-GPtrArray *ard_reassemble_h264(const ArdBuf *payloads, gint n_payloads);
+/* HEVC (Apple's RTP: RFC 7798 + DONL deviations — see ard_avc.c).
+ * NAL types live in the 2-byte header: type = (b0 >> 1) & 0x3F. */
+#define ARD_HEVC_NAL_VPS      32
+#define ARD_HEVC_NAL_SPS      33
+#define ARD_HEVC_NAL_PPS      34
+#define ARD_HEVC_NAL_AGGREGATION 48
+#define ARD_HEVC_NAL_FRAGMENTATION 49
+#define ARD_HEVC_NAL_IRAP_LO  16	/* BLA_W_LP .. CRA_NUT = keyframes */
+#define ARD_HEVC_NAL_IRAP_HI  21
+
+/* Reassemble an access unit (RTP payloads, in arrival order) into complete
+ * NALs — AVC (RFC 6184) or HEVC (Apple DONL deviations; is_hevc). Returns
+ * a GPtrArray of GByteArray, or NULL if no NAL was produced. Caller frees
+ * the array and its elements. flush_partial: emit a still-open FU buffer as
+ * a truncated NAL (degraded-flush path — tail lost on the wire).
+ * ap_donl / fu_donl (HEVC only, per packet type): 1 = reference format
+ * (DONL present — LTRP on), 2 = no-DONL layout, 0 = treat as 1. */
+GPtrArray *ard_reassemble_video(const ArdBuf *payloads, gint n_payloads,
+	gint flush_partial, gint is_hevc, gint ap_donl, gint fu_donl);
 
 /* True if a single NAL re-roots the DPB (type 5, or type 1 with
  * slice_type ∈ {2,7} after EPB-stripping). */
 int ard_nal_is_keyframe(const guint8 *nalu, gsize len);
 
+/* HEVC counterpart: IRAP types 16..21 (BLA_W_LP .. CRA_NUT). */
+int ard_nal_is_keyframe_hevc(const guint8 *nalu, gsize len);
+
 /* True if any NAL in the array is a keyframe. */
 int ard_au_is_keyframe(const GPtrArray *nals);
+int ard_au_is_keyframe_hevc(const GPtrArray *nals);
 
 /* True if the AU carries an in-band SPS (type 7) — then SPS/PPS must NOT
  * be re-prepended by the decoder (macOS sends in-band keyframes). */

@@ -45,7 +45,7 @@
 /*  link line.  If the library is absent, or the build is not          */
 /*  AAC-ELD-SBR capable (it rejects the Mac's AudioSpecificConfig),    */
 /*  remote audio is simply off — video and GUI are unaffected.  See    */
-/*  FDK_AAC.md for how to obtain / build the library.                  */
+/*  plugins/ard/FDK_AAC.md for how to obtain / build the library.      */
 /*                                                                     */
 /*  The fdk-aac decoder emits interleaved int16 @ 48 kHz stereo —      */
 /*  exactly the sink format (ard_sink.c) — so no resampling stage.     */
@@ -168,7 +168,7 @@ ard_audio_init_fdk(ArdAudio *a)
 		a->fdk = dlopen("libfdk-aac.so", RTLD_NOW | RTLD_LOCAL);
 	if (a->fdk == NULL) {
 		ARD_WARN("audio: libfdk-aac not found (%s) — remote audio off "
-			"(see FDK_AAC.md to enable it)", dlerror());
+			"(see plugins/ard/FDK_AAC.md to enable it)", dlerror());
 		return FALSE;
 	}
 

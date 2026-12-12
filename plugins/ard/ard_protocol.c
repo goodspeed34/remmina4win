@@ -2575,6 +2575,29 @@ ard_session_rx_step(ArdSession *s)
 static void
 ard_session_free_state(ArdSession *s)
 {
+	/* Surfaces FIRST, under the render lock: s->surface / s->surface_stage
+	 * are cairo_image_surface_create_for_data() views OVER s->argb /
+	 * s->argb_stage (created in ard_cb_geometry).  Freeing the pixel
+	 * buffers while the main thread's on_draw can still pick up the
+	 * surface dereferences freed memory — the SIGSEGV in XPutImage
+	 * observed on the re-handshake path (2026-12-05: media starved →
+	 * ard_session_reset_handshake → free_state freed argb, the surface
+	 * survived → on_draw painted the dangling view → crash).  on_draw
+	 * holds buffer_mutex for its whole draw, so locking here serializes
+	 * against it; NULL-ing the surfaces also sends on_draw down its
+	 * "surface is NULL" path until the next geometry callback recreates
+	 * them.  (The destroy block in ard_session_free below stays as a
+	 * NULL-safe no-op on this path.) */
+	pthread_mutex_lock(&s->buffer_mutex);
+	if (s->surface != NULL) {
+		cairo_surface_destroy(s->surface);
+		s->surface = NULL;
+	}
+	if (s->surface_stage != NULL) {
+		cairo_surface_destroy(s->surface_stage);
+		s->surface_stage = NULL;
+	}
+	pthread_mutex_unlock(&s->buffer_mutex);
 	if (s->argb != NULL) {
 		g_free(s->argb);
 		s->argb = NULL;

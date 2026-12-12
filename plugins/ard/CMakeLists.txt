@@ -46,40 +46,70 @@ set_target_properties(remmina-plugin-ard PROPERTIES NO_SONAME 1)
 
 include_directories(${REMMINA_COMMON_INCLUDE_DIRS})
 
-# ── FFmpeg (media path) ──────────────────────────────────────────────
-# Discovered via pkg-config — no hard-coded sonames or include dirs.
-# Works on any distro that ships the FFmpeg -dev packages:
-#   Ubuntu 22.04 (jammy): libavutil56 / libavcodec58 / libswscale5
-#   Ubuntu 24.04 (noble): libavutil58 / libavcodec60 / libswscale7
-#   … and newer releases. The -dev packages provide the unversioned
-# linker symlinks and the .pc files, so the installed major version is
-# picked up automatically.
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(ARD_FFMPEG REQUIRED libavutil libavcodec libswscale)
+# ── FFmpeg (video H.264 path) ─────────────────────────────────────────
+# The audio (AAC-ELD-SBR) decode is NOT on FFmpeg any more: it uses
+# Fraunhofer libfdk-aac loaded at RUN TIME with dlopen() (see
+# ard_audio.c / FDK_AAC.md), so it is an optional, separately-shipped
+# dependency and adds no NEEDED entry here.  FFmpeg remains a hard
+# NEEDED dependency for the video path only (H.264: libavcodec;
+# downscale: libswscale).
+#
+# Headers: libswscale is only in the workspace prefix (no system -dev
+# package on noble); libavutil/libavcodec headers are in the system
+# multilib include dir.
+#
+# Link: we bind to the runtime .so by exact soname. Noble (24.04) ships
+# .so.7/.so.58/.so.60; other releases differ. Override via:
+#   -DARD_FFMPEG_SWSCALE_LIB="/path/to/libswscale.so.X"
+#   -DARD_FFMPEG_AVUTIL_LIB="/path/to/libavutil.so.X"
+#   -DARD_FFMPEG_AVCODEC_LIB="/path/to/libavcodec.so.X"
+# or pass plain soname links:
+#   -DARD_FFMPEG_SWSCALE_LIB="-l:libswscale.so.8"
 
+set(_ard_ffmpeg_swscale_inc
+	"${CMAKE_CURRENT_SOURCE_DIR}/../../../deps/prefix/usr/include/x86_64-linux-gnu"
+	/usr/include/x86_64-linux-gnu)
 target_include_directories(remmina-plugin-ard SYSTEM PRIVATE
-	${ARD_FFMPEG_INCLUDE_DIRS})
-target_link_directories(remmina-plugin-ard PRIVATE
-	${ARD_FFMPEG_LIBRARY_DIRS})
+	${_ard_ffmpeg_swscale_inc}
+	/usr/include/x86_64-linux-gnu
+)
 
-# ── PulseAudio (remote-audio sink) ───────────────────────────────────
-# Hard link — libpulse0 is a hard dependency of Remmina itself (RDP
-# audio).  pkg-config module `libpulse`.
-pkg_check_modules(ARD_PULSE REQUIRED libpulse)
+# Defaults: noble sonames. Override with -DARD_FFMPEG_*_LIB=… for other distros.
+if(NOT DEFINED ARD_FFMPEG_SWSCALE_LIB)
+	set(ARD_FFMPEG_SWSCALE_LIB "-l:libswscale.so.7")
+endif()
+if(NOT DEFINED ARD_FFMPEG_AVUTIL_LIB)
+	set(ARD_FFMPEG_AVUTIL_LIB "-l:libavutil.so.58")
+endif()
+if(NOT DEFINED ARD_FFMPEG_AVCODEC_LIB)
+	set(ARD_FFMPEG_AVCODEC_LIB "-l:libavcodec.so.60")
+endif()
 
-# ── libfdk-aac (remote-audio decode) ─────────────────────────────────
-# Loaded at RUN TIME with dlopen() (ard_audio.c) and is OPTIONAL — no
-# header, no NEEDED entry — so the plugin builds and runs without it
-# (video/GUI unaffected; remote audio simply off).  Only dlopen()/dlsym()
-# are needed at build time (see -ldl below).  See FDK_AAC.md.
-
+# ── PulseAudio (remote-audio sink, hard link) ─────────────────────────
+# libpulse0 is a hard dependency of Remmina itself (RDP audio) and of
+# stock desktop targets, so a plain NEEDED is safe. pkg-config `pulse`.
+# Headers: prefix (no system libpulse-dev on noble).
+find_package(PkgConfig QUIET)
+pkg_check_modules(PULSEAUDIO REQUIRED libpulse)
 target_include_directories(remmina-plugin-ard SYSTEM PRIVATE
-	${ARD_PULSE_INCLUDE_DIRS})
-target_link_directories(remmina-plugin-ard PRIVATE
-	${ARD_PULSE_LIBRARY_DIRS})
+	${PULSEAUDIO_INCLUDE_DIRS}
+)
 
+# ── Prefix headers (no system -dev package on noble) ──────────────────
+# The workspace prefix carries runtime-only headers (e.g. pulse/) that
+# have no system lib*-dev on noble; add the bare prefix include dir so
+# those resolve.  FFmpeg headers (libavcodec/libavutil/libswscale) live
+# in the system multilib include dir above.
+target_include_directories(remmina-plugin-ard SYSTEM PRIVATE
+	"${CMAKE_CURRENT_SOURCE_DIR}/../../../deps/prefix/usr/include"
+)
+
+# dl: dlopen()/dlsym()/dlerror()/dlclose() for the OPTIONAL libfdk-aac
+# (audio) — resolved at run time, so no -lfdk-aac NEEDED entry.
 target_link_libraries(remmina-plugin-ard ${REMMINA_COMMON_LIBRARIES} ${OPENSSL_LIBRARIES}
-	${ARD_PULSE_LIBRARIES} ${ARD_FFMPEG_LIBRARIES} ${CMAKE_DL_LIBS})
+	${PULSEAUDIO_LIBRARIES}
+	"${ARD_FFMPEG_SWSCALE_LIB}" "${ARD_FFMPEG_AVUTIL_LIB}" "${ARD_FFMPEG_AVCODEC_LIB}"
+	"${CMAKE_DL_LIBS}")
 
 install(TARGETS remmina-plugin-ard DESTINATION ${REMMINA_PLUGINDIR})
 

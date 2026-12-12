@@ -97,6 +97,12 @@ int ard_srtp_decrypt(ArdSRTPDecryptor *d, const guint8 *pkt, gsize pkt_len,
  * groups[tier] (the representative we send FIR/PLI to). */
 guint32 ard_srtp_primary_ssrc(ArdSRTPDecryptor *d, gint tier);
 
+/* The tier's consecutive-SSRC group members (one SSRC per tile; Apple
+ * emits tilesPerFrame consecutive SSRCs).  Fills out[] ascending,
+ * returns the count.  Reference: get_primary_ssrc_group. */
+guint ard_srtp_ssrc_group(ArdSRTPDecryptor *d, gint tier,
+	guint32 *out, guint max);
+
 void ard_srtp_forget_ssrcs_except(ArdSRTPDecryptor *d,
 	const guint32 *keep, gint n_keep);
 

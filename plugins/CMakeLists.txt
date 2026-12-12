@@ -91,6 +91,8 @@ if(LIBVNCSERVER_FOUND)
     add_subdirectory(vnc)
 endif()
 
+add_subdirectory(ard)
+
 option(WITH_GVNC "Build GVNC plugin" OFF)
 if(WITH_GVNC)
     message(STATUS "Enabling GVNC plugin.")

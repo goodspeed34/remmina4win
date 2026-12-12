@@ -60,6 +60,15 @@ void ard_dispatch_message(ArdSession *s, const guint8 *msg, gsize len);
  * thread. Called once, before ard_session_connect(). */
 void ard_media_prepare(ArdSession *s);
 
+/* fix-1: the MAIN-THREAD commit — called from ard_redraw_poll (GTK main
+ * loop, every 16 ms) immediately before drawing.  Consumes the convert
+ * thread's per-tile strip rings into the canvas under ONE buffer_mutex
+ * hold + ONE dirty, choosing the commit timestamp from ACTIVE tiles only
+ * (produced a frame in the last 100 ms), so commit + paint run on one
+ * display cadence (no beat) and tiles stay timestamp-coherent.  Safe to
+ * call when no media is attached (no-op). */
+void ard_media_commit_strips(ArdSession *s);
+
 /* The full 0x1c offer/answer + initial-burst + decoder startup, run on
  * the negotiation TCP (record layer already active). Returns
  * ARD_OK, ARD_ERR_TRANSPORT, or ARD_ERR_MEDIA_STARVED (retryable:

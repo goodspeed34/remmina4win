@@ -79,6 +79,13 @@ struct ArdDecoder
 	int have_params;
 	int await_key;      /* armed at construction and after set_params */
 
+	/* Codec family: 0 = AVC (extradata built from sps/pps), 1 = HEVC
+	 * (Annex-B VPS+SPS+PPS extradata built by set_params_hevc — what
+	 * libavcodec's HEVC decoder expects for raw-NALU init; reference
+	 * iShareScreen hevc.py _build_extradata). */
+	int is_hevc;
+	GByteArray *hevc_extradata;
+
 	int64_t pts;
 
 	/* latched last emitted frame (BGRA, tight w*4 stride) */
@@ -86,10 +93,126 @@ struct ArdDecoder
 	gsize bgra_size;
 	int fw, fh;
 	int have_frame;
+	int64_t latched_pts;  /* pts of the latched frame (media layer routes
+			       * per-tile frames by it; -1 = none/legacy) */
+	gint suppress_latch;  /* decode-only mode (burst DPB seed): receive
+			       * + drain frames so libavcodec's DPB advances,
+			       * but SKIP the expensive sws+memcpy latch — the
+			       * reference's feed_burst decodes-only and the
+			       * consumer publishes later via get_frame() */
 	int last_corrupt;   /* set per feed: last emitted frame had decode_error_flags */
+
+	/* Raw mode (multi-tile HEVC): skip the sws latch entirely; the
+	 * decoded YUV frame stays in d->frame for ard_decoder_take_raw_pts
+	 * and the YUV->BGRA conversion moves to the convert/publish thread
+	 * (the decode worker must not pay the ~1 ms sws per AU — that put
+	 * it at 7 ms/AU = 143/s, below the Mac's ~160/s, so it dropped
+	 * frames -> flicker; reference keeps its worker decode-only). */
+	int raw_mode;
+	int have_raw;
+	int raw_w, raw_h;
+	int64_t raw_pts;
+	/* Stable copy of the raw YUV planes (see the RAW branch): the next
+	 * receive_frame EAGAIN unrefs d->frame and NULLs data[], so the raw
+	 * frame must be copied out before that happens. */
+	guint8 *raw_buf;
+	gsize raw_buf_size;
+
+	/* Timing telemetry: where the ~7 ms/task go (worker capped ~143
+	 * AUs/s vs the Mac's ~163).  decode = send+receive loop (incl.
+	 * latch); latch = the sws_scale portion; decode-only = dec-lat. */
+	gint64 tm_decode_us;
+	gint64 tm_latch_us;
+	guint tm_frames;
 
 	GRecMutex lock;
 };
+
+/* libavcodec reports "Could not find ref with POC" / "Error parsing NAL
+ * unit" ONLY via av_log — the affected frames still come out with
+ * decode_error_flags=0, so the media-layer quality gate never arms and
+ * recovery waits for the slow FIR cadence (observed 2026-12-06 bad AP:
+ * 154 missing-AU cascades × ~4 s flicker vs 11 FIRs per session).
+ * Reference iShareScreen decodes HEVC through VideoToolbox, where
+ * missing refs surface via the decoder API and its FIR path re-roots the
+ * broken P-chain promptly (session.py _flush_group comment). Mirror that:
+ * install an av_log callback that counts those two messages; the media
+ * layer reads+resets the counter to arm the gate (→ fast FIR).
+ *
+ * NOTE: there is NO public av_log_get_callback() — using it produced an
+ * UNDEF symbol that lazy binding deferred to connection time (crash,
+ * 2026-12-06).  We therefore replace the callback WITHOUT chaining and
+ * re-emit every message to stderr ourselves (the default callback's
+ * audience); the two watched messages are counted, not re-emitted
+ * twice.  The format STRINGS are scanned (libavcodec passes the template
+ * as fmt), so `ap` stays untouched for the re-emission. */
+static volatile gint ard_av_bad_nalu = 0;
+static gint ard_av_log_installed = 0;
+
+static void
+ard_av_log_cb(void *avcl, int level, const char *fmt, va_list ap)
+{
+	(void)avcl; (void)level;
+	if (fmt != NULL &&
+	    (strstr(fmt, "Could not find ref") != NULL ||
+	     strstr(fmt, "Error parsing NAL unit") != NULL)) {
+		char buf[512];
+		va_list ap2;
+
+		g_atomic_int_inc(&ard_av_bad_nalu);
+		/* Re-emit the watched messages too (diagnostic): the POC
+		 * values in "Could not find ref with POC N" distinguish
+		 * LTRP-ack poisoning (same POC across tiles) from natural
+		 * DPB blips (different POCs per tile) — the reference's
+		 * two failure modes. */
+		va_copy(ap2, ap);
+		vsnprintf(buf, sizeof(buf), fmt, ap2);
+		va_end(ap2);
+		fputs(buf, stderr);
+		fputc('\n', stderr);
+		return;
+	}
+	if (fmt != NULL) {
+		char buf[512];
+		va_list ap2;
+		va_copy(ap2, ap);
+		vsnprintf(buf, sizeof(buf), fmt, ap2);
+		va_end(ap2);
+		fputs(buf, stderr);
+		fputc('\n', stderr);
+	}
+}
+
+/* Read-and-clear the missing-ref/bad-NAL counter (media layer). */
+gint
+ard_decoder_missing_ref_reset(void)
+{
+	return g_atomic_int_exchange(&ard_av_bad_nalu, 0);
+}
+
+/* Peek (no clear) — the media layer snapshots this around a feed to
+ * detect "this frame came out with a missing ref" and HIDE it at the
+ * publish boundary (reference get_frame(): show the previous-good
+ * frame instead of grey/concealed fill — the flicker fix). */
+gint
+ard_decoder_missing_ref_peek(void)
+{
+	return g_atomic_int_get(&ard_av_bad_nalu);
+}
+
+/* Decode-only mode (burst DPB seed): receive + drain frames so
+ * libavcodec's DPB advances, but skip the expensive sws+memcpy latch.
+ * The reference's feed_burst decodes-only; the consumer publishes
+ * later.  Set for the burst cache feed, clear after. */
+void
+ard_decoder_set_suppress_latch(ArdDecoder *d, gint on)
+{
+	if (d == NULL)
+		return;
+	g_rec_mutex_lock(&d->lock);
+	d->suppress_latch = on ? 1 : 0;
+	g_rec_mutex_unlock(&d->lock);
+}
 
 ArdDecoder *
 ard_decoder_new(void)
@@ -99,6 +222,8 @@ ard_decoder_new(void)
 	d->await_key = 1;
 	d->pts = 0;
 	g_rec_mutex_init(&d->lock);
+	if (g_atomic_int_compare_and_exchange(&ard_av_log_installed, 0, 1))
+		av_log_set_callback(ard_av_log_cb);
 	return d;
 }
 
@@ -120,7 +245,9 @@ ard_decoder_free(ArdDecoder *d)
 	 * ard_bafree in ard_internal.h). */
 	ard_bafree(&d->sps);
 	ard_bafree(&d->pps);
+	ard_bafree(&d->hevc_extradata);
 	g_free(d->bgra);
+	g_free(d->raw_buf);
 	g_rec_mutex_unlock(&d->lock);
 	g_rec_mutex_clear(&d->lock);
 	g_free(d);
@@ -425,46 +552,76 @@ build_extradata(const guint8 *sps, gsize sps_len,
 static int
 ensure_codec_locked(ArdDecoder *d)
 {
+	const AVCodec *codec;
+	GByteArray *extradata;   /* data ownership → ctx (see below) */
+
 	if (d->ctx != NULL)
 		return 0;
-	if (d->sps == NULL || d->pps == NULL || d->sps->len == 0 || d->pps->len == 0)
-		return -1;
 
+	if (d->is_hevc)
 	{
-		const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+		if (d->hevc_extradata == NULL || d->hevc_extradata->len == 0)
+			return -1;
+		codec = avcodec_find_decoder(AV_CODEC_ID_HEVC);
 		if (codec == NULL)
 			return -1;
+		extradata = g_byte_array_new();
+		g_byte_array_append(extradata, d->hevc_extradata->data,
+			d->hevc_extradata->len);
+	}
+	else
+	{
+		if (d->sps == NULL || d->pps == NULL ||
+		    d->sps->len == 0 || d->pps->len == 0)
+			return -1;
+		codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+		if (codec == NULL)
+			return -1;
+		extradata = build_extradata(d->sps->data, d->sps->len,
+			d->pps->data, d->pps->len);
+	}
+
+	{
 		d->ctx = avcodec_alloc_context3(codec);
 		if (d->ctx == NULL)
-			return -1;
 		{
-			GByteArray *extradata = build_extradata(d->sps->data, d->sps->len,
-				d->pps->data, d->pps->len);
-			/* data ownership → context (avcodec_free_context frees it via
-			 * av_freep); free only the GByteArray wrapper. d->sps/d->pps
-			 * stay cached so ensure_codec can rebuild the context later. */
-			d->ctx->extradata = extradata->data;
-			d->ctx->extradata_size = (int)extradata->len;
+			g_byte_array_free(extradata, TRUE);
+			return -1;
+		}
+		/* data ownership → context (avcodec_free_context frees it via
+		 * av_freep); free only the GByteArray wrapper. d->sps/d->pps
+		 * (AVC) / d->hevc_extradata (HEVC) stay cached so ensure_codec
+		 * can rebuild the context later. */
+		d->ctx->extradata = extradata->data;
+		d->ctx->extradata_size = (int)extradata->len;
 #ifdef ARD_DEBUG_DECODE
-			ard_dump_bytes(extradata->data, extradata->len);
+		ard_dump_bytes(extradata->data, extradata->len);
 #endif
-			g_byte_array_free(extradata, FALSE);
-			d->have_params = 1;
-		}
-		d->ctx->thread_type = FF_THREAD_SLICE;
-		d->ctx->thread_count = 0;    /* → 1 thread (init_threads); deterministic */
-		d->ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
-		d->ctx->flags2 |= AV_CODEC_FLAG2_FAST;
-		ARD_LOG("decode: avcodec_open2 begin");
-		if (avcodec_open2(d->ctx, codec, NULL) < 0)
-		{
-			ARD_WARN("decode: avcodec_open2 FAILED");
-			avcodec_free_context(&d->ctx);
-			return -1;
-		}
-		ARD_LOG("decode: avcodec_open2 done");
-		return 0;
+		g_byte_array_free(extradata, FALSE);
+		d->have_params = 1;
 	}
+	d->ctx->thread_type = FF_THREAD_SLICE;
+	/* thread_count=0 (auto → ALL cores), matching the reference's
+	 * _make_sw_context.  SLICE threading parallelises a frame's CTU rows
+	 * across cores with NO frame reordering / no added latency (safe for
+	 * Apple's cross-tile/cross-frame DPB refs).  The reference measured
+	 * ~205 fps with SLICE-all-cores vs ~57 fps single-threaded on busy
+	 * 4:4:4 content — single-thread "fell behind the stream → backlog →
+	 * gray".  An earlier revision wrongly forced 1 here (misreading the
+	 * ~5 ms as slice-sync overhead — it was contention), capping decode
+	 * right at the arrival rate and causing the backlog spiral. */
+	d->ctx->thread_count = 0;
+	d->ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+	d->ctx->flags2 |= AV_CODEC_FLAG2_FAST;
+	ARD_LOG("decode: avcodec_open2 begin (%s)", d->is_hevc ? "hevc" : "h264");
+	if (avcodec_open2(d->ctx, codec, NULL) < 0)
+	{
+		ARD_WARN("decode: avcodec_open2 FAILED");
+		avcodec_free_context(&d->ctx);
+		return -1;
+	}
+	ARD_LOG("decode: avcodec_open2 done");
+	return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -484,6 +641,16 @@ latch_frame(ArdDecoder *d)
 			sws_freeContext(d->sws);
 		d->sws = sws_getContext(w, h, (enum AVPixelFormat)d->frame->format,
 			w, h, AV_PIX_FMT_BGRA, SWS_BILINEAR, NULL, NULL, NULL);
+		/* Colorspace (gap 5): Apple screen-content HEVC is BT.709
+		 * FULL-range (reference gpu.py: "BT.709 full-range YUV->RGB").
+		 * swscale's default assumes BT.601 limited-range -> washed-out /
+		 * shifted colors.  Ranges per swscale.h: 1=jpeg(full), 0=mpeg
+		 * (limited).  Brightness 0, contrast/saturation 1.0 (16.16). */
+		if (d->sws != NULL)
+			sws_setColorspaceDetails(d->sws,
+				sws_getCoefficients(SWS_CS_ITU709), 1,
+				sws_getCoefficients(SWS_CS_DEFAULT), 1,
+				0, 1 << 16, 1 << 16);
 		d->fw = w;
 		d->fh = h;
 	}
@@ -517,11 +684,23 @@ latch_frame(ArdDecoder *d)
 	d->fw = w;
 	d->fh = h;
 	d->have_frame = 1;
+	d->latched_pts = (d->frame->pts != AV_NOPTS_VALUE)
+		? (int64_t)d->frame->pts : -1;
 	return 1;
 }
 
 int
 ard_decoder_feed_nalu(ArdDecoder *d, const guint8 *nalu, gsize len)
+{
+	return ard_decoder_feed_nalu_pts(d, nalu, len, -1);
+}
+
+/* pts >= 0: caller-assigned presentation timestamp (multi-tile routing —
+ * the media layer maps frame->pts back to the tile).  pts < 0: legacy
+ * internal counter. */
+int
+ard_decoder_feed_nalu_pts(ArdDecoder *d, const guint8 *nalu, gsize len,
+	int64_t pts)
 {
 	guint emitted = 0;
 
@@ -530,8 +709,10 @@ ard_decoder_feed_nalu(ArdDecoder *d, const guint8 *nalu, gsize len)
 	g_rec_mutex_lock(&d->lock);
 
 	{
-		guint t = nalu[0] & 0x1F;
-		if (t == 7 || t == 8)
+		/* NAL type: AVC = low 5 bits of the 1-byte header; HEVC = bits
+		 * 1..6 of the 2-byte header. */
+		guint t = d->is_hevc ? ((nalu[0] >> 1) & 0x3F) : (nalu[0] & 0x1F);
+		if (!d->is_hevc && (t == 7 || t == 8))
 		{
 			/* SPS/PPS arrive out-of-band (0x92 avcC) — verified: no type-7
 			 * slices arrive on resize; the session re-harvests the config. */
@@ -540,8 +721,14 @@ ard_decoder_feed_nalu(ArdDecoder *d, const guint8 *nalu, gsize len)
 			g_rec_mutex_unlock(&d->lock);
 			return 0;
 		}
+		/* HEVC param sets (VPS/SPS/PPS = 32/33/34) ARE fed: they ride
+		 * in-band (Apple's HEVC stream carries them as NALUs; reference
+		 * gather_initial_burst) and libavcodec accepts them for
+		 * init/reconfig. */
 
-		if (d->await_key && !ard_nal_is_keyframe(nalu, len))
+		if (d->await_key &&
+		    !(d->is_hevc ? ard_nal_is_keyframe_hevc(nalu, len)
+				: ard_nal_is_keyframe(nalu, len)))
 		{
 			/* freeze on the last good frame until an intra picture */
 			ARD_LOG("decode: feed type=%u — awaiting keyframe, dropped",
@@ -560,7 +747,7 @@ ard_decoder_feed_nalu(ArdDecoder *d, const guint8 *nalu, gsize len)
 		}
 	}
 	ARD_LOG("decode: feed type=%u len=%zu → avcodec",
-		nalu[0] & 0x1F, len);
+		d->is_hevc ? ((nalu[0] >> 1) & 0x3F) : (nalu[0] & 0x1F), len);
 
 	{
 		AVPacket *pkt = av_packet_alloc();
@@ -575,9 +762,10 @@ ard_decoder_feed_nalu(ArdDecoder *d, const guint8 *nalu, gsize len)
 #endif
 		pkt->data = pd;
 		pkt->size = (int)(4 + len);
-		pkt->pts = d->pts++;
+		pkt->pts = (pts >= 0) ? pts : d->pts++;
 
 		d->last_corrupt = 0;
+		gint64 t_dec0 = g_get_monotonic_time();
 		r = avcodec_send_packet(d->ctx, pkt);
 		ARD_LOG("decode: send_packet rc=%d", r);
 		if (r == 0)
@@ -591,26 +779,154 @@ ard_decoder_feed_nalu(ArdDecoder *d, const guint8 *nalu, gsize len)
 					nf, d->frame->width, d->frame->height,
 					(int)d->frame->format, (unsigned)flags);
 				d->last_corrupt = (flags != 0) ? 1 : 0;
-				if (flags != 0) {
-					/* A frame that decoded with errors (truncated slice / bad
-					 * reference — the "flat green" concealment). Freeze on the
-					 * last GOOD frame: re-arm the await-key gate so the P-frames
-					 * that would build on this bad picture are dropped until a
-					 * clean IDR, and skip emitting this one. The media layer
-					 * reads ard_decoder_last_corrupt() and arms the FIR.
-					 * (reference iShareScreen quality_gate: watch
-					 * AVFrame.decode_error_flags.) */
-					ARD_WARN("decode: frame err=%u (pict=%d) — corrupt, re-arming keyframe gate",
+				{
+					static int dg = 0;
+					dg++;
+					if (dg <= 6 || (dg % 500) == 0) {
+						ARD_LOG("rx-diag: frame#%d err=%u raw_mode=%d suppress=%d await_key=%d d=%p",
+							dg, flags, d->raw_mode,
+							d->suppress_latch,
+							d->await_key, (void *)d);
+					}
+				}
+				if ((flags & (FF_DECODE_ERROR_INVALID_BITSTREAM |
+					    FF_DECODE_ERROR_MISSING_REFERENCE)) != 0) {
+					/* Hard error (garbage bitstream / reference
+					 * picture absent).  Reference model (hevc.py
+					 * _tiles_await_idr): PUBLISH the concealed
+					 * frame — motion continues with a transient
+					 * artifact instead of an all-tile freeze —
+					 * and let the MEDIA layer mark the tile
+					 * awaiting (ard_decoder_last_corrupt()
+					 * reports the error) so that tile's P-frames
+					 * are dropped until the re-root IDR.  The
+					 * old global await_key freeze here dropped
+					 * EVERY tile's NALs until the next tile-0
+					 * IRAP (~1.4 s) — the visible multi-second
+					 * stalls on lossy links.  await_key stays
+					 * for cold start / set_params / restart. */
+					ARD_WARN("decode: frame err=%u (pict=%d) — corrupt, publishing concealed",
 						(unsigned)flags, (int)d->frame->pict_type);
-					d->await_key = 1;
-				} else if (latch_frame(d)) {
-					emitted = 1;
+				}
+				/* Pixel-format guard (gap 4): the raw path copies three
+				 * FULL-SIZE planes (8-bit 4:4:4 assumption).  A 4:2:0 or
+				 * 10-bit frame (mid-stream SPS change / encoder restart)
+				 * would read past the chroma planes.  Such frames fall
+				 * through to the latch branch (swscale handles any fmt;
+				 * the latched BGRA is not consumed by the raw publish
+				 * path, so the frame is dropped — safe, no OOB). */
+				if (d->raw_mode &&
+				    d->frame->format != AV_PIX_FMT_YUV444P) {
+					static gint fmt_warn = 0;
+					if (fmt_warn++ < 3)
+						ARD_WARN("decode: raw_mode but frame fmt=%d (!= YUV444P) — dropping frame (format guard)",
+							(int)d->frame->format);
+				}
+				if (d->suppress_latch) {
+					{
+						static int dg = 0;
+						if (dg < 4) {
+							dg++;
+							ARD_LOG("rx-diag: SUPPRESS branch (drain, NO emit) #%d raw_mode=%d d=%p",
+								dg, d->raw_mode, (void *)d);
+						}
+					}
+					/* decode-only (burst DPB seed): drain
+					 * the frame so libavcodec's DPB
+					 * advances, but skip the expensive
+					 * sws+memcpy latch — the media layer
+					 * does not publish from the burst. */
+				} else if (d->raw_mode &&
+					   d->frame->format == AV_PIX_FMT_YUV444P) {
+					{
+						static int dg = 0;
+						if (dg < 4) {
+							dg++;
+							ARD_LOG("rx-diag: RAW branch (emit, have_raw=1) #%d d=%p",
+								dg, (void *)d);
+						}
+					}
+					/* Raw mode (multi-tile HEVC): copy the YUV planes
+					 * into a STABLE buffer right now.  The receive
+					 * loop calls receive_frame AGAIN after this
+					 * branch; that call returns EAGAIN and
+					 * libavcodec unrefs d->frame (data[] -> NULL),
+					 * so a pointer into d->frame would be invalid by
+					 * the time take_raw_pts runs (the black screen:
+					 * data0=nil).  The copy is a cheap memcpy
+					 * (~0.2 ms); the expensive sws conversion stays
+					 * off this thread (convert/publish thread). */
+					{
+						int rw = d->frame->width;
+						int rh = d->frame->height;
+						gsize rplane, rneed;
+						int p, r;
+						if (rw > 0 && rh > 0 &&
+						    d->frame->data[0] != NULL &&
+						    d->frame->data[1] != NULL &&
+						    d->frame->data[2] != NULL) {
+							rplane = (gsize)rw * rh;
+							rneed = rplane * 3;
+							if (d->raw_buf == NULL ||
+							    d->raw_buf_size < rneed) {
+								g_free(d->raw_buf);
+								d->raw_buf = g_malloc(rneed);
+								d->raw_buf_size = rneed;
+							}
+							for (p = 0; p < 3; p++)
+								for (r = 0; r < rh; r++)
+									memcpy(d->raw_buf +
+									       (gsize)p * rplane + (gsize)r * rw,
+									       d->frame->data[p] +
+									       (gsize)r * d->frame->linesize[p],
+									       rw);
+							d->have_raw = 1;
+							d->raw_w = rw;
+							d->raw_h = rh;
+							d->raw_pts = (d->frame->pts != AV_NOPTS_VALUE)
+								? (int64_t)d->frame->pts : -1;
+							emitted = 1;
+						}
+					}
+				} else {
+					gint64 t_l0 = g_get_monotonic_time();
+					gint latched = latch_frame(d);
+					d->tm_latch_us += g_get_monotonic_time() - t_l0;
+					{
+						static int dg = 0;
+						if (dg < 4) {
+							dg++;
+							ARD_LOG("rx-diag: LATCH branch latched=%d #%d d=%p raw_mode=%d",
+								dg, latched, (void *)d, d->raw_mode);
+						}
+					}
+					if (latched) {
+						/* Clean — or concealed-but-VALID: flags limited to
+						 * DECODE_SLICES/CONCEALMENT_ACTIVE mean the frame
+						 * decoded with hidden artifacts (e.g. a keyframe
+						 * truncated by tail loss on a lossy link — the host
+						 * does not retransmit video RTP).  EMIT it: freezing
+						 * on those means no frame is EVER displayed when
+						 * every keyframe arrives truncated (observed
+						 * 2026-12-05: 6 truncated IDRs → 6 re-arms → 698
+						 * deltas dropped → black screen, while a commercial
+						 * ARD client on the same link looked fine).  The
+						 * gate still hunts a clean keyframe: last_corrupt=1
+						 * arms FIR above, and the normal path disarms on a
+						 * clean IDR decode. */
+						if (flags != 0)
+							ARD_LOG("decode: frame err=%u (pict=%d) — concealed, emitting (FIR keeps hunting a clean IDR)",
+								(unsigned)flags, (int)d->frame->pict_type);
+						emitted = 1;
+					}
 				}
 				nf++;
+				d->tm_frames++;
 			}
 			ARD_LOG("decode: receive done (%d frames, last rc=%d)",
 				nf, rr);
 		}
+		d->tm_decode_us += g_get_monotonic_time() - t_dec0;
 		g_free(pd);
 		av_packet_unref(pkt);
 		av_packet_free(&pkt);
@@ -623,6 +939,13 @@ ard_decoder_feed_nalu(ArdDecoder *d, const guint8 *nalu, gsize len)
 int
 ard_decoder_take_frame(ArdDecoder *d,
 	const guint8 **bgra, int *w, int *h)
+{
+	return ard_decoder_take_frame_pts(d, bgra, w, h, NULL);
+}
+
+int
+ard_decoder_take_frame_pts(ArdDecoder *d,
+	const guint8 **bgra, int *w, int *h, int64_t *pts_out)
 {
 	int got = 0;
 	if (d == NULL)
@@ -637,6 +960,87 @@ ard_decoder_take_frame(ArdDecoder *d,
 			*w = d->fw;
 		if (h)
 			*h = d->fh;
+		if (pts_out)
+			*pts_out = d->latched_pts;
+	}
+	g_rec_mutex_unlock(&d->lock);
+	return got;
+}
+
+/* Timing telemetry (diagnosis 2026-12-07): accumulated decode/latch time
+ * + frame count, for the stop-time averages. */
+void
+ard_decoder_timing_get(ArdDecoder *d, gint64 *decode_us, gint64 *latch_us,
+	guint *frames)
+{
+	if (d == NULL)
+		return;
+	if (decode_us)
+		*decode_us = d->tm_decode_us;
+	if (latch_us)
+		*latch_us = d->tm_latch_us;
+	if (frames)
+		*frames = d->tm_frames;
+}
+
+void
+ard_decoder_set_raw_mode(ArdDecoder *d, int on)
+{
+	if (d == NULL)
+		return;
+	g_rec_mutex_lock(&d->lock);
+	d->raw_mode = on;
+	d->have_raw = 0;
+	/* raw mode and decode-only suppress are MUTUALLY EXCLUSIVE, and the
+	 * receive loop tests suppress_latch BEFORE raw_mode — so if a stale
+	 * suppress=1 survived from the burst, the raw branch would never run
+	 * and every live frame would be drained (black screen).  Clearing it
+	 * here guarantees the live path emits. */
+	if (on)
+		d->suppress_latch = 0;
+	g_rec_mutex_unlock(&d->lock);
+}
+
+/* Take the last decoded frame in its NATIVE (YUV) form — no sws conversion.
+ * Returns the plane pointers + linesizes (valid only until the next feed)
+ * plus w/h/pts.  Used by the multi-tile HEVC path: the decode worker
+ * copies the planes and hands them to the convert/publish thread. */
+int
+ard_decoder_take_raw_pts(ArdDecoder *d, const guint8 **data, int *linesize,
+	int *w, int *h, int64_t *pts_out)
+{
+	int got = 0;
+	if (d == NULL)
+		return 0;
+	g_rec_mutex_lock(&d->lock);
+	{
+		static int dg = 0;
+		if (dg < 4) {
+			dg++;
+			ARD_LOG("take-raw-diag: #%d have_raw=%d raw_buf=%p w=%d h=%d d=%p",
+				dg, d->have_raw, (void *)d->raw_buf,
+				d->raw_w, d->raw_h, (void *)d);
+		}
+	}
+	if (d->have_raw && d->raw_buf != NULL)
+	{
+		gsize rplane = (gsize)d->raw_w * d->raw_h;
+		got = 1;
+		if (data != NULL) {
+			data[0] = d->raw_buf;
+			data[1] = d->raw_buf + rplane;
+			data[2] = d->raw_buf + 2 * rplane;
+		}
+		if (linesize != NULL) {
+			linesize[0] = linesize[1] = linesize[2] = d->raw_w;
+		}
+		if (w != NULL)
+			*w = d->raw_w;
+		if (h != NULL)
+			*h = d->raw_h;
+		if (pts_out != NULL)
+			*pts_out = d->raw_pts;
+		d->have_raw = 0;	/* consume — the buffer is copied by the caller */
 	}
 	g_rec_mutex_unlock(&d->lock);
 	return got;
@@ -651,6 +1055,7 @@ ard_decoder_set_params(ArdDecoder *d,
 	ARD_LOG("decode: set_params sps=%zu pps=%zu", sps_len, pps_len);
 	g_rec_mutex_lock(&d->lock);
 
+	d->is_hevc = 0;		/* AVC family (may re-root from HEVC) */
 	/* first set_params: d->sps/d->pps are still NULL — NULL-safe free */
 	ard_bafree(&d->sps);
 	ard_bafree(&d->pps);
@@ -669,7 +1074,61 @@ ard_decoder_set_params(ArdDecoder *d,
 		d->sws = NULL;
 	}
 	d->have_frame = 0;
+	d->have_raw = 0;
 	d->await_key = 1;
+
+	g_rec_mutex_unlock(&d->lock);
+}
+
+/* HEVC param sets: VPS + SPS + all PPS (in-band NALUs, 2-byte headers,
+ * harvested from the stream — reference gather_initial_burst). Extradata =
+ * Annex-B concatenation (start code + each NALU), what libavcodec's HEVC
+ * decoder expects for raw-NALU init. Caller keeps ownership of the inputs. */
+void
+ard_decoder_set_params_hevc(ArdDecoder *d,
+	const guint8 *vps, gsize vps_len,
+	const guint8 *sps, gsize sps_len,
+	const guint8 *const *ppss, const gsize *pps_lens, gint n_pps)
+{
+	GByteArray *e;
+	gint i;
+
+	if (d == NULL || vps == NULL || sps == NULL)
+		return;
+	ARD_LOG("decode: set_params_hevc vps=%zu sps=%zu pps=%d",
+		vps_len, sps_len, n_pps);
+	g_rec_mutex_lock(&d->lock);
+
+	d->is_hevc = 1;
+	e = g_byte_array_new();
+	{
+		guint8 sc[4] = { 0x00, 0x00, 0x00, 0x01 };
+		g_byte_array_append(e, sc, 4);
+		g_byte_array_append(e, vps, vps_len);
+		g_byte_array_append(e, sc, 4);
+		g_byte_array_append(e, sps, sps_len);
+		for (i = 0; i < n_pps; i++) {
+			if (ppss == NULL || ppss[i] == NULL || pps_lens[i] == 0)
+				continue;
+			g_byte_array_append(e, sc, 4);
+			g_byte_array_append(e, ppss[i], pps_lens[i]);
+		}
+	}
+	ard_bafree(&d->hevc_extradata);
+	d->hevc_extradata = e;
+
+	/* restart: drop the codec context, re-arm the await-key gate */
+	if (d->ctx)
+		avcodec_free_context(&d->ctx);
+	if (d->sws)
+	{
+		sws_freeContext(d->sws);
+		d->sws = NULL;
+	}
+	d->have_frame = 0;
+	d->have_raw = 0;
+	d->await_key = 1;
+	d->have_params = 1;
 
 	g_rec_mutex_unlock(&d->lock);
 }

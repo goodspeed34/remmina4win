@@ -53,7 +53,7 @@ typedef struct {
  * dlopen() (libfdk-aac.so.2) and is an OPTIONAL dependency — never a
  * NEEDED entry — so the plugin builds and runs without it (video and GUI
  * unaffected); when it is present and is an ELD-SBR-capable build, remote
- * audio is enabled.  See FDK_AAC.md for how to obtain the
+ * audio is enabled.  See plugins/ard/FDK_AAC.md for how to obtain the
  * library.
  * Returns NULL if libfdk-aac is unavailable, or it rejects the Mac's
  * AudioSpecificConfig (non-ELD build), or the decoder fails to start;

@@ -40,6 +40,7 @@
 #include <stdio.h>		/* snprintf — allocation-free g_log handler (see below) */
 #include <signal.h>
 #include <execinfo.h>
+#include <string.h>		/* memset — crash-handler / watchdog sigaction setup */
 #include <pthread.h>
 #include <sys/syscall.h>
 #ifdef HAVE_MALLOC_TRIM
@@ -116,10 +117,24 @@ typedef struct _RemminaPluginArdData {
 					 * used to repaint the sprite's old rect on motion
 					 * and to clear it on leave-notify. */
 	gboolean cursor_valid;
+	gboolean cursor_image_dirty;	/* a NEW cursor surface was queued since the
+					 * last redraw — sprite geometry may differ,
+					 * so ard_redraw_poll must do a full repaint
+					 * (a band redraw could leave the stale sprite
+					 * outside the damaged band). */
 
 	guint redraw_source;	/* main-loop GSource id: repaints s->dirty, so
 				 * drawing does not depend on the worker thread
 				 * being alive (it used to be the sole checker) */
+
+	/* Present-path telemetry (main thread only): ring of on_draw start
+	 * timestamps (monotonic ms) + durations (µs).  present-telem every
+	 * ~1 s from the redraw poll localises present stalls — gap spikes
+	 * with smooth media-side blits = GTK/main-loop side, not decode. */
+	gint64 present_ring[512];
+	gint64 present_dur_ring[512];
+	guint present_ring_n, present_ring_w;
+	guint present_tick;
 
 	GDateTime *clipboard_timer;
 	gulong clipboard_handler;
@@ -481,6 +496,19 @@ ard_on_key(GtkWidget *widget, GdkEventKey *event, RemminaProtocolWidget *gp)
 	return TRUE;
 }
 
+#define PRESENT_RING_CAP 512
+
+static void
+ard_present_ring_push(RemminaPluginArdData *gpdata, gint64 ts, gint64 dur_us)
+{
+	gpdata->present_ring[gpdata->present_ring_w] = ts;
+	gpdata->present_dur_ring[gpdata->present_ring_w] = dur_us;
+	gpdata->present_ring_w =
+		(gpdata->present_ring_w + 1) & (PRESENT_RING_CAP - 1);
+	if (gpdata->present_ring_n < PRESENT_RING_CAP)
+		gpdata->present_ring_n++;
+}
+
 static gboolean
 ard_on_draw(GtkWidget *widget, cairo_t *context, RemminaProtocolWidget *gp)
 {
@@ -489,11 +517,14 @@ ard_on_draw(GtkWidget *widget, cairo_t *context, RemminaProtocolWidget *gp)
 	gint width, height;
 	gint scale_mode;
 	GtkAllocation alloc;
+	gint64 t0 = g_get_monotonic_time() / 1000;
 
 	LOCK_BUFFER(FALSE)
 	surface = (gpdata->session != NULL) ? gpdata->session->surface : NULL;
 	if (surface == NULL) {
 		UNLOCK_BUFFER(FALSE)
+		ard_present_ring_push(gpdata, t0,
+			g_get_monotonic_time() / 1000 - t0);
 		REMMINA_PLUGIN_DEBUG("on_draw: surface is NULL");
 		return FALSE;
 	}
@@ -541,6 +572,7 @@ ard_on_draw(GtkWidget *widget, cairo_t *context, RemminaProtocolWidget *gp)
 	}
 	UNLOCK_BUFFER(FALSE)
 
+	ard_present_ring_push(gpdata, t0, g_get_monotonic_time() / 1000 - t0);
 	return TRUE;
 }
 
@@ -560,25 +592,124 @@ ard_redraw_poll(gpointer user_data)
 {
 	RemminaProtocolWidget *gp = (RemminaProtocolWidget *)user_data;
 	RemminaPluginArdData *gpdata = GET_PLUGIN_DATA(gp);
+	ArdSession *s;
+	guint dt;
+	gint slot_h, i, tmin = 8, tmax = -1;
+	gint y0, y1;
 
 	if (gpdata == NULL || gpdata->session == NULL)
 		return G_SOURCE_REMOVE;
-	if (!gpdata->session->dirty)
+
+	/* Present-path telemetry every ~1 s (64 ticks at 16 ms): on_draw gap
+	 * + duration stats.  Gap spikes while media-side stall-telem blit gaps
+	 * stay smooth = present/main-loop stall, not decode. */
+	gpdata->present_tick++;
+	if ((gpdata->present_tick & 63) == 0 && gpdata->present_ring_n > 1) {
+		guint i, n = gpdata->present_ring_n;
+		guint w = gpdata->present_ring_w;
+		gint64 now_ms = g_get_monotonic_time() / 1000;
+		gint64 maxgap = 0, span, sum_us = 0, maxdur = 0, prev = 0;
+		guint g50 = 0, g150 = 0, g400 = 0;
+		/* Skip when idle (ring stale >3 s — no recent draws). */
+		if (now_ms - gpdata->present_ring[(w - 1) & (PRESENT_RING_CAP - 1)] < 3000) {
+			for (i = 0; i < n; i++) {
+				guint idx = (w - n + i) & (PRESENT_RING_CAP - 1);
+				gint64 ts = gpdata->present_ring[idx];
+				gint64 du = gpdata->present_dur_ring[idx];
+				if (i > 0) {
+					gint64 gap = ts - prev;
+					if (gap > maxgap)
+						maxgap = gap;
+					if (gap > 50)
+						g50++;
+					if (gap > 150)
+						g150++;
+					if (gap > 400)
+						g400++;
+				}
+				prev = ts;
+				sum_us += du;
+				if (du > maxdur)
+					maxdur = du;
+			}
+			span = prev - gpdata->present_ring[(w - n) & (PRESENT_RING_CAP - 1)];
+			ARD_LOG("present-telem: n=%u span=%lldms maxgap=%lldms >50=%u >150=%u >400=%u maxdur=%lldms avgdur=%lldus",
+				n, (long long)span, (long long)maxgap,
+				g50, g150, g400, (long long)maxdur,
+				(long long)(sum_us / n));
+		}
+	}
+
+	s = gpdata->session;
+	/* fix-1: the main-thread commit — consume the convert thread's strips
+	 * into the canvas HERE, immediately before drawing, on the display
+	 * cadence.  Commit + paint are then one step on one clock (the beat
+	 * between convert-thread commits and this poll is gone).  The commit
+	 * sets s->dirty when it lands a frame, so the check below picks it up. */
+	ard_media_commit_strips(s);
+	if (!s->dirty)
 		return G_SOURCE_CONTINUE;
-	gpdata->session->dirty = 0;
+	s->dirty = 0;
+
+	/* Snapshot the dirty-tile mask.  A blit landing after this point sets
+	 * the bit again and is picked up by the next tick — no lost frames. */
+	dt = s->dirty_tiles;
+	slot_h = s->dirty_slot_h;
+	s->dirty_tiles = 0;
 
 	/* Tell Cairo the pixel buffer changed (the image-surface cache would
 	 * otherwise serve the initial zeroed contents).  Surface state ops are
 	 * serialized with on_draw via the render lock (cairo is not thread-safe). */
 	LOCK_BUFFER(FALSE)
-	if (gpdata->session->surface != NULL)
-		cairo_surface_mark_dirty(gpdata->session->surface);
+	if (s->surface != NULL)
+		cairo_surface_mark_dirty(s->surface);
 	UNLOCK_BUFFER(FALSE)
 
-	if (gpdata->drawing_area != NULL)
+	if (gpdata->drawing_area == NULL)
+		return G_SOURCE_CONTINUE;
+
+	/* New cursor image → full repaint (see cursor_image_dirty). */
+	if (gpdata->cursor_image_dirty) {
+		gpdata->cursor_image_dirty = FALSE;
 		gtk_widget_queue_draw_area(GTK_WIDGET(gpdata->drawing_area), 0, 0,
-				(int)gpdata->session->server_w,
-				(int)gpdata->session->server_h);
+				(int)s->server_w, (int)s->server_h);
+		return G_SOURCE_CONTINUE;
+	}
+
+	/* Present fidelity (fix b): HEVC accumulation video-only update —
+	 * expose ONLY the union vertical band of the tiles that changed.  The
+	 * on_draw fill is then clipped to the damage region, so the cairo cost
+	 * AND the buffer_mutex hold AND the X11 damage all stay proportional
+	 * to what actually updated (typically one 1920×300 strip = 1/4 of the
+	 * old full-canvas repaint), instead of repainting the whole 1920×1200
+	 * canvas on every tick.  The cursor sprite needs no help here: it is
+	 * an overlay repainted by ard_on_motion at the old+new positions on
+	 * every pointer move, and it is static otherwise. */
+	if (dt != 0 && slot_h > 0 && s->server_w > 0 && s->server_h > 0) {
+		for (i = 0; i < 8; i++) {
+			if (dt & (1u << i)) {
+				if (i < tmin)
+					tmin = i;
+				if (i > tmax)
+					tmax = i;
+			}
+		}
+		y0 = tmin * slot_h;
+		y1 = (tmax + 1) * slot_h;
+		if (y0 < 0)
+			y0 = 0;
+		if (y1 > (gint)s->server_h)
+			y1 = (gint)s->server_h;
+		if (tmax >= 0 && y1 > y0) {
+			gtk_widget_queue_draw_area(GTK_WIDGET(gpdata->drawing_area),
+					0, y0, (int)s->server_w, y1 - y0);
+			return G_SOURCE_CONTINUE;
+		}
+	}
+
+	/* Fallback: full canvas (legacy single-frame blit, degenerate band). */
+	gtk_widget_queue_draw_area(GTK_WIDGET(gpdata->drawing_area), 0, 0,
+			(int)s->server_w, (int)s->server_h);
 	return G_SOURCE_CONTINUE;
 }
 
@@ -601,6 +732,10 @@ ard_setcursor(gpointer user_data)
 	 * so this just triggers a repaint so the fresh overlay is drawn. */
 	if (gpdata->session != NULL)
 		gpdata->session->dirty = 1;
+	/* New cursor surface: its size/hotspot may differ from the previous
+	 * sprite, so the next repaint must be full (a band redraw could leave
+	 * the stale sprite outside the damaged band). */
+	gpdata->cursor_image_dirty = TRUE;
 
 	return FALSE;
 }
@@ -743,6 +878,7 @@ ard_cb_geometry(void *user_data, int width, int height)
 	s->argb_stage = g_malloc0((gsize)width * (gsize)height * 4);
 	s->surface_stage = cairo_image_surface_create_for_data(s->argb_stage, CAIRO_FORMAT_ARGB32, width, height, width * 4);
 	s->dirty = 1;
+	s->dirty_tiles = 0;	/* resize invalidates tile bands → full repaint */
 	REMMINA_PLUGIN_DEBUG("geometry: canvas %dx%d, surface created", width, height);
 
 	/* Queue the resize on the MAIN thread: a plain g_idle_add() from this
@@ -973,6 +1109,19 @@ ard_main(RemminaProtocolWidget *gp)
 	 * present, else ALSA — chosen by ard_sink_new). The user-facing
 	 * control is a plain on/off checkbox; the backend is hidden. */
 	s->audio_playback = remmina_plugin_service->file_get_int(remminafile, "audio-output", FALSE);
+	/* "video-mode" dropdown (default "avc"): AVC / HEVC 4-tile / HEVC
+	 * single-tile.  Selects the 0x1c video offer + the decryptor
+	 * tiles_per_frame cap.  "avc" / missing / unrecognised → AVC (the
+	 * default).  All offers share ARD_VIDEO_SSRC, so nothing else changes. */
+	{
+		const gchar *vm = remmina_plugin_service->file_get_string(remminafile, "video-mode");
+		if (vm != NULL && g_strcmp0(vm, "hevc") == 0)
+			s->video_mode = ARD_VIDEO_MODE_HEVC;
+		else if (vm != NULL && g_strcmp0(vm, "hevc1") == 0)
+			s->video_mode = ARD_VIDEO_MODE_HEVC_1T;
+		else
+			s->video_mode = ARD_VIDEO_MODE_AVC;
+	}
 	s->keymap = g_strdup(remmina_plugin_service->file_get_string(remminafile, "keymap"));
 
 	s->cb.user_data = gp;
@@ -1496,6 +1645,21 @@ static const RemminaProtocolSetting ard_basic_settings[] = {
 	}
 };
 
+/* "video-mode" dropdown options — (stored value, display label) pairs.
+ * ORDER MATTERS: the combo selects index 0 when a profile has no
+ * "video-mode" value yet, so AVC (the default) must be first.
+ * NOTE: the HEVC single-tile mode (ARD_VIDEO_MODE_HEVC_1T / "hevc1") is
+ * deliberately NOT offered — it tested too bandwidth-hungry even on fast
+ * networks (2026-12-12).  The machinery stays in place; reinstating it is
+ * just re-adding the entry here.  A hand-edited profile with
+ * video-mode=hevc1 still selects it. */
+static gpointer video_mode_list[] =
+{
+	"avc",   N_("Standard (AVC)"),
+	"hevc",  N_("High performance (HEVC)"),
+	NULL
+};
+
 static const RemminaProtocolSetting ard_advanced_settings[] = {
 	{
 		REMMINA_PROTOCOL_SETTING_TYPE_CHECK,
@@ -1558,6 +1722,20 @@ static const RemminaProtocolSetting ard_advanced_settings[] = {
 		N_("Play the remote Mac's audio locally (48 kHz stereo). "
 		   "Requires libfdk-aac (v2.0.4+); if it is missing, remote audio "
 		   "stays off and video is unaffected."),
+		NULL,
+		NULL
+	},
+	{
+		REMMINA_PROTOCOL_SETTING_TYPE_SELECT,
+		"video-mode",
+		N_("Video mode"),
+		FALSE,
+		video_mode_list,
+		N_("High performance (HEVC): Apple's 4:4:4 HEVC, best quality — "
+		   "4 tiles by default, or a single self-contained picture per "
+		   "frame (more bandwidth, no cross-tile artifacts). "
+		   "Standard (AVC): H.264 4:2:0, single-tile — lower quality and "
+		   "bandwidth, hardware-decodable, for links worse than perfect."),
 		NULL,
 		NULL
 	},
@@ -1727,13 +1905,13 @@ static guint ard_hid_def  = 0;
 static guint ard_hid_ard  = 0;
 
 /* ------------------------------------------------------------------ */
-/*  TEMP DIAGNOSTIC: fatal-signal backtrace dump (remove after crash   */
-/*  is identified and fixed — it allocates, so it is not for prod).    */
+/*  Fatal-signal backtrace dump — DEBUG-GATED (installed only when     */
+/*  ard_debug_enabled(); never in prod — backtrace_symbols_fd          */
+/*  allocates, so it is not async-signal-safe).  Diagnosed the         */
+/*  0x451-resize crash; kept for future field crashes when debugging   */
+/*  is on.  execinfo.h / signal.h come from the file-top includes;     */
+/*  string.h (memset) is included at the top too.                      */
 /* ------------------------------------------------------------------ */
-#include <execinfo.h>
-#include <signal.h>
-#include <string.h>
-
 static void
 ard_crash_dump(int sig, siginfo_t *si, void *uc)
 {
@@ -1795,8 +1973,9 @@ ard_mainloop_heartbeat(gpointer data)
 	return G_SOURCE_CONTINUE;
 }
 
-/* TEMP: watchdog that dumps the MAIN thread's backtrace when its heartbeat
- * stops advancing (no ptrace needed: SIGUSR2 handler runs on the main thread). */
+/* Watchdog (debug-gated): dumps the MAIN thread's backtrace when its
+ * heartbeat stops advancing (no ptrace needed: SIGUSR2 handler runs on
+ * the main thread). */
 static volatile int ard_watchdog_on = 1;
 static void *ard_main_pth = NULL;
 
@@ -1829,7 +2008,14 @@ ard_watchdog_thread(void *arg)
 	while (ard_watchdog_on)
 	{
 		int slept = 0;
-		while (slept < 3 && ard_watchdog_on)
+		/* Fix 4: the check window MUST exceed the heartbeat period
+		 * (2000 ms above) — at 1.5 s a HEALTHY main loop shows no
+		 * progress between checks (1.5 < 2.0), so "stuck" fired
+		 * every 6 s while the main thread sat idle in poll (the
+		 * dumped stacks).  3 s guarantees a healthy 2 s heartbeat
+		 * advances inside every window; a genuinely wedged main
+		 * loop still starves the timer and trips the nudge. */
+		while (slept < 6 && ard_watchdog_on)
 		{
 			g_usleep(500000);
 			slept++;
@@ -1876,10 +2062,12 @@ remmina_plugin_entry(RemminaPluginService *service)
 	bindtextdomain(GETTEXT_PACKAGE, REMMINA_RUNTIME_LOCALEDIR);
 	bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
 	ard_install_glog_protection();
-	ard_install_crash_handler();	/* crash-time backtrace (no normal-run noise) */
-	/* Watchdog + main-loop liveness probe: diagnostic only. Active when the
-	 * debug gate is on (ARD_DEBUG / G_MESSAGES_DEBUG=ard|all); silent otherwise. */
+	/* Crash-time backtrace + main-loop liveness watchdog: diagnostic
+	 * only.  Active when the debug gate is on (ARD_DEBUG /
+	 * G_MESSAGES_DEBUG=ard|all); silent otherwise — the crash handler
+	 * allocates, so it must never be installed in prod. */
 	if (ard_debug_enabled()) {
+		ard_install_crash_handler();
 		g_timeout_add(2000, ard_mainloop_heartbeat, NULL);
 		ard_install_watchdog();
 	}

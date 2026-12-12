@@ -269,6 +269,29 @@ typedef struct {
 
 typedef struct _ArdMedia ArdMedia;
 
+/* Video codec / tiling mode, chosen per connection by the "video-mode"
+ * profile setting (a single dropdown; AVC is the DEFAULT):
+ *   AVC       — "Standard (AVC)" (DEFAULT): H.264 4:2:0, single-tile forced
+ *               (4-tile AVC misresolves cross-tile refs → ghosting).  Lower
+ *               quality, less bandwidth, hardware-decodable — the robust
+ *               choice on links worse than perfect.
+ *   HEVC      — "High performance (HEVC)": Apple's native 4-tile HEVC 4:4:4
+ *               (both codec banks; the server picks HEVC).  Best quality,
+ *               the most bandwidth-hungry.
+ *   HEVC_1T   — HEVC with tilesPerFrame=1 (a single self-contained picture
+ *               per frame, no cross-tile refs).  NOT offered in the dropdown
+ *               (tested too bandwidth-hungry even on fast networks,
+ *               2026-12-12) — the machinery is kept for a possible future
+ *               reinstatement; a hand-edited profile with video-mode=hevc1
+ *               still selects it.
+ * All three offers share ARD_VIDEO_SSRC, so the SRTCP sender SSRC is valid
+ * for any mode. */
+typedef enum {
+	ARD_VIDEO_MODE_AVC = 0,		/* default — Standard (AVC) */
+	ARD_VIDEO_MODE_HEVC,		/* HEVC 4-tile */
+	ARD_VIDEO_MODE_HEVC_1T		/* HEVC single-tile */
+} ArdVideoMode;
+
 /* ------------------------------------------------------------------ */
 /*  Session (one connection)                                           */
 /* ------------------------------------------------------------------ */
@@ -327,6 +350,16 @@ typedef struct {
 	/* Render pacing: worker sets dirty when a blit landed; the plugin
 	 * worker loop clears it after scheduling the GTK redraw. */
 	volatile gint dirty;
+	/* HEVC accumulation present path: bitmask of tiles blitted since the
+	 * last redraw (bit t = tile t) + the tile slot height those blits
+	 * used.  ard_redraw_poll exposes ONLY the union vertical band of the
+	 * dirty tiles instead of the whole canvas, so the cairo fill and the
+	 * X11 damage stay proportional to what actually changed — the
+	 * reference's per-tile GPU-upload granularity, on a CPU present
+	 * path.  Mask 0 = "full canvas repaint" (legacy blits, geometry
+	 * changes, new cursor image). */
+	volatile guint dirty_tiles;
+	volatile gint dirty_slot_h;
 	gint64 last_keepalive_ms;       /* steady-state 1x1 FBU keepalive */
 
 	/* Media (HP/SRTP) state — opaque; owned by ard_media.c. NULL until
@@ -359,6 +392,11 @@ typedef struct {
 	                                 * local sink (PulseAudio, else ALSA).
 	                                 * Unchecked → muted offer, no audio thread
 	                                 * (reference default). */
+	ArdVideoMode video_mode;        /* "video-mode" dropdown (default AVC):
+	                                 * AVC / HEVC 4-tile / HEVC single-tile.
+	                                 * Selects the 0x1c video offer + the
+	                                 * decryptor tiles_per_frame cap.  AVC is
+	                                 * always single-tile. */
 	gchar *keymap;
 } ArdSession;
 

@@ -33,7 +33,8 @@
 
 
 GPtrArray *
-ard_reassemble_h264(const ArdBuf *payloads, gint n_payloads)
+ard_reassemble_video(const ArdBuf *payloads, gint n_payloads,
+	gint flush_partial, gint is_hevc, gint ap_donl, gint fu_donl)
 {
 	GPtrArray *out = NULL;
 	GByteArray *fu_buf = NULL;   /* in-progress FU-A / FU-B reassembly */
@@ -51,6 +52,108 @@ ard_reassemble_h264(const ArdBuf *payloads, gint n_payloads)
 		b0 = p[0];
 		if (b0 == ARD_APPLE_CONFIG_MARK)
 			continue;   /* Apple config packet (0x92) — harvested separately */
+
+		if (is_hevc)
+		{
+			/* Apple HEVC RTP — RFC 7798 with Apple's DONL deviations.
+			 * Two layouts exist, per packet type (`ap_donl` for AP
+			 * packets, `fu_donl` for FU/single — probed independently;
+			 * 2026-12-05: the param AP had NO DONL while the slice FUs
+			 * appeared to carry one):
+			 *   donl=1 (reference format, LTRP ON — iShareScreen nalu.py):
+			 *     AP (48): hdr(2) + DONL(2) + [size(2) + NALU]*
+			 *     FU (49): hdr(2) + FU_hdr(1) + DONL(2) + payload
+			 *     single:  hdr(2) + DONL(2) + data
+			 *   donl=2 (no DONL — observed with LTRP OFF):
+			 *     AP (48): hdr(2) + [size(2) + NALU]*
+			 *     FU (49): hdr(2) + FU_hdr(1) + payload
+			 *     single:  hdr(2) + data
+			 * 2-byte NAL header: type = (p[0] >> 1) & 0x3F. */
+			guint nt;
+			gsize po;	/* FU payload offset */
+			if (n < 2)
+				continue;
+			nt = (p[0] >> 1) & 0x3F;
+			if (nt == 48)
+			{				/* aggregation packet */
+				gsize pos = (ap_donl == 2) ? 2 : 4;
+				while (pos + 2 <= n) {
+					guint16 size = (guint16)((p[pos] << 8) | p[pos + 1]);
+					pos += 2;
+					if (size == 0 || pos + size > n)
+						break;
+					if (out == NULL)
+						out = g_ptr_array_new();
+					{
+						GByteArray *b = g_byte_array_new();
+						g_byte_array_append(b, p + pos, size);
+						g_ptr_array_add(out, b);
+					}
+					pos += size;
+				}
+			}
+			else if (nt == 49)
+			{				/* fragmentation unit */
+				po = (fu_donl == 2) ? 3 : 5;
+				if (n < po + 1)
+					continue;
+				{
+					guint fu_hdr = p[2];
+					guint inner = fu_hdr & 0x3F;
+					if (fu_hdr & 0x80)
+					{		/* start: reconstruct the 2-byte
+						 * NAL header (F bit + bit0 from the FU
+						 * indicator, type from the FU header) */
+						guint hdr0 = (p[0] & 0x81) | (inner << 1);
+						if (fu_buf == NULL)
+							fu_buf = g_byte_array_new();
+						g_byte_array_set_size(fu_buf, 0);
+						g_byte_array_append(fu_buf,
+							(const guint8 *)&hdr0, 1);
+						g_byte_array_append(fu_buf, p + 1, 1);
+						g_byte_array_append(fu_buf, p + po, n - po);
+					}
+					else if (fu_buf != NULL)
+						g_byte_array_append(fu_buf, p + po, n - po);
+					if (fu_hdr & 0x40)
+					{		/* end */
+						if (fu_buf != NULL) {
+							if (out == NULL)
+								out = g_ptr_array_new();
+							g_ptr_array_add(out, fu_buf);
+							fu_buf = NULL;
+						}
+					}
+				}
+			}
+			else
+			{				/* single NALU */
+				if (fu_donl == 2) {
+					/* no DONL: hdr(2) + data — whole packet */
+					if (n >= 2) {
+						if (out == NULL)
+							out = g_ptr_array_new();
+						{
+							GByteArray *b = g_byte_array_new();
+							g_byte_array_append(b, p, n);
+							g_ptr_array_add(out, b);
+						}
+					}
+				} else if (n >= 4) {
+					/* strip the DONL */
+					if (out == NULL)
+						out = g_ptr_array_new();
+					{
+						GByteArray *b = g_byte_array_new();
+						g_byte_array_append(b, p, 2);
+						g_byte_array_append(b, p + 4, n - 4);
+						g_ptr_array_add(out, b);
+					}
+				}
+			}
+			continue;
+		}
+
 		t = b0 & 0x1F;
 
 		/* RFC 6184 FU header: S=0x80 (start), E=0x40 (end), R=0x20, Type=0x1F. */
@@ -149,10 +252,22 @@ ard_reassemble_h264(const ArdBuf *payloads, gint n_payloads)
 
 	if (fu_buf != NULL)
 	{
-		/* fragment still open — caller will see the next packet start a new AU;
+		/* Fragment still open — caller will see the next packet start a new AU;
 		 * a dangling open fragment here means the AU was split: keep it so the
-		 * media layer can merge (reference discards; we discard too). */
-		g_byte_array_free(fu_buf, TRUE);
+		 * media layer can merge (reference discards; we discard too).
+		 * flush_partial (degraded-flush path only): the AU's TAIL was lost on
+		 * the wire (E-bit packet gone), so the open FU buffer IS the partial
+		 * NAL — emit it truncated instead of discarding, so the decoder gets
+		 * an (incomplete) slice it can conceal from, and await_key clears. */
+		if (flush_partial && fu_buf->len > 1)
+		{
+			if (out == NULL)
+				out = g_ptr_array_new();
+			g_ptr_array_add(out, fu_buf);
+			fu_buf = NULL;
+		}
+		else
+			g_byte_array_free(fu_buf, TRUE);
 	}
 
 	return out;   /* may be NULL */
@@ -266,6 +381,36 @@ ard_nal_is_keyframe(const guint8 *nalu, gsize len)
 			g_byte_array_free(rbsp, TRUE);
 			return ok && (slice_type == 2 || slice_type == 7);
 		}
+	}
+	return 0;
+}
+
+int
+ard_nal_is_keyframe_hevc(const guint8 *nalu, gsize len)
+{
+	/* HEVC IRAP types: BLA_W_LP(16) .. CRA_NUT(21) — reference
+	 * iShareScreen nalu.py IDR_RANGE = range(16, 22). 2-byte NAL
+	 * header: type = (b0 >> 1) & 0x3F. */
+	if (nalu == NULL || len < 2)
+		return 0;
+	{
+		guint t = (nalu[0] >> 1) & 0x3F;
+		return (t >= 16 && t <= 21) ? 1 : 0;
+	}
+}
+
+int
+ard_au_is_keyframe_hevc(const GPtrArray *nals)
+{
+	guint i;
+	if (nals == NULL)
+		return 0;
+	for (i = 0; i < nals->len; i++)
+	{
+		GByteArray *b = nals->pdata[i];
+		if (b != NULL && b->len > 0 &&
+		    ard_nal_is_keyframe_hevc(b->data, b->len))
+			return 1;
 	}
 	return 0;
 }

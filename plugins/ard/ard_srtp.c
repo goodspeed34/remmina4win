@@ -449,15 +449,36 @@ out:
 guint32
 ard_srtp_primary_ssrc(ArdSRTPDecryptor *d, gint tier)
 {
+	/* First SSRC of the tier's consecutive group — delegates to
+	 * ard_srtp_ssrc_group (the grouping lives in exactly one place;
+	 * the previous inline copy had the same gi-bookkeeping bug that
+	 * split every SSRC into its own group). */
+	guint32 ssrc = 0;
+
+	if (ard_srtp_ssrc_group(d, tier, &ssrc, 1) > 0)
+		return ssrc;
+	return 0;
+}
+
+/* The tier's consecutive-SSRC group members (reference:
+ * get_primary_ssrc_group — Apple emits one SSRC per tile; group size =
+ * the tilesPerFrame we offered).  Fills out[] (ascending ssrc), returns
+ * the count (0 on error).  Same grouping rules as
+ * ard_srtp_primary_ssrc: runs of consecutive ssrcs (diff <= 1), capped
+ * at tiles_per_frame, best group = highest packet total. */
+guint
+ard_srtp_ssrc_group(ArdSRTPDecryptor *d, gint tier,
+	guint32 *out, guint max)
+{
 	guint32 ssrcs[ARD_SRTP_MAX_SSRC];
 	guint32 counts[ARD_SRTP_MAX_SSRC];
 	guint n = 0, i, j;
-	guint groups[ARD_SRTP_MAX_SSRC][2]; /* {ssrc, total} */
+	/* groups[g] = {first_ssrc, total, n_members, member_start_idx} —
+	 * members live in ssrcs[] (sorted), so a member list is a slice. */
+	guint groups[ARD_SRTP_MAX_SSRC][4];
 	guint n_groups = 0;
-	guint best = 0;
-	guint32 best_count = 0;
 
-	if (d == NULL)
+	if (d == NULL || out == NULL || max == 0)
 		return 0;
 	pthread_mutex_lock(&d->lock);
 	for (i = 0; i < d->slot_count; i++)
@@ -473,7 +494,6 @@ ard_srtp_primary_ssrc(ArdSRTPDecryptor *d, gint tier)
 	if (n == 0)
 		return 0;
 
-	/* sort by ssrc (insertion — n is tiny) */
 	for (i = 1; i < n; i++)
 	{
 		guint32 s = ssrcs[i], c = counts[i];
@@ -486,49 +506,49 @@ ard_srtp_primary_ssrc(ArdSRTPDecryptor *d, gint tier)
 		counts[j] = c;
 	}
 
-	/* group consecutive ssrcs (s - prev <= 1), cap group size at tiles_per_frame
-	 * — with our single-tile offer this is 1, i.e. each SSRC is its own group. */
+	/* Grouping — reference get_primary_ssrc_group, translated literally:
+	 * seed group 0 with the smallest ssrc; EXTEND THE LAST GROUP while
+	 * consecutive (diff <= 1) and below the tiles_per_frame cap; else
+	 * start a new group.  (The previous gi-bookkeeping version created a
+	 * new group on every iteration — invisible with one SSRC, fatal with
+	 * the 4-tile stream: only 1 of 4 tiles got adopted.) */
 	{
 		gint grp = d->tiles_per_frame > 0 ? d->tiles_per_frame : 1;
 		guint gi = 0;
-		guint cur_size = 0;
-		guint cur_total = 0;
-		guint32 cur_last = 0;
-		for (i = 0; i < n; i++)
+		guint cur_size = 1, cur_total = counts[0];
+		guint32 cur_last = ssrcs[0];
+
+		groups[0][0] = ssrcs[0];
+		groups[0][1] = counts[0];
+		groups[0][2] = 1;
+		groups[0][3] = 0;
+		n_groups = 1;
+		for (i = 1; i < n; i++)
 		{
-			if (gi == n_groups)
-			{
-				groups[n_groups][0] = ssrcs[i];
-				groups[n_groups][1] = counts[i];
-				n_groups++;
-				cur_size = 1;
-				cur_total = counts[i];
-				cur_last = ssrcs[i];
-				gi++;
-				continue;
-			}
-			if (ssrcs[i] - cur_last <= 1 && cur_size < (guint)grp)
+			if (ssrcs[i] - cur_last <= 1 &&
+			    cur_size < (guint)grp)
 			{
 				cur_size++;
 				cur_total += counts[i];
 				cur_last = ssrcs[i];
 				groups[gi][1] = cur_total;
+				groups[gi][2] = cur_size;
 			}
 			else
 			{
-				gi = n_groups;
-				groups[n_groups][0] = ssrcs[i];
-				groups[n_groups][1] = counts[i];
-				n_groups++;
+				gi = n_groups++;
+				groups[gi][0] = ssrcs[i];
+				groups[gi][1] = counts[i];
+				groups[gi][2] = 1;
+				groups[gi][3] = i;
 				cur_size = 1;
 				cur_total = counts[i];
 				cur_last = ssrcs[i];
-				gi++;
 			}
 		}
 	}
 
-	/* sort groups by total count desc (selection), pick groups[tier] */
+	/* pick groups[tier] by highest total (selection sort, tiny n) */
 	{
 		guint t = (tier >= (gint)n_groups) ? (guint)(n_groups - 1) : (guint)tier;
 		for (i = 0; i + 1 < n_groups; i++)
@@ -537,18 +557,22 @@ ard_srtp_primary_ssrc(ArdSRTPDecryptor *d, gint tier)
 			{
 				if (groups[j][1] > groups[i][1])
 				{
-					guint32 a = groups[i][0], b = groups[i][1];
-					groups[i][0] = groups[j][0];
-					groups[i][1] = groups[j][1];
-					groups[j][0] = a;
-					groups[j][1] = b;
+					guint32 tmp4[4];
+					memcpy(tmp4, groups[i], sizeof(tmp4));
+					memcpy(groups[i], groups[j], sizeof(tmp4));
+					memcpy(groups[j], tmp4, sizeof(tmp4));
 				}
 			}
 		}
-		best = groups[t][0];
-		(void)best_count;
+		{
+			guint start = groups[t][3];
+			guint cnt = groups[t][2];
+			guint k;
+			for (k = 0; k < cnt && k < max; k++)
+				out[k] = ssrcs[start + k];
+			return k;
+		}
 	}
-	return best;
 }
 
 void
