@@ -1699,6 +1699,14 @@ static void remmina_main_on_accel_search_toggle(RemminaMain *remminamain)
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(remminamain->search_toggle), TRUE);
 }
 
+/* Show the search bar if it is hidden and move the keyboard focus to its entry */
+static void remmina_main_on_accel_search_focus(RemminaMain *remminamain)
+{
+	TRACE_CALL(__func__);
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(remminamain->search_toggle), TRUE);
+	gtk_widget_grab_focus(GTK_WIDGET(remminamain->entry_quick_connect_server));
+}
+
 void remmina_main_on_action_expand(GSimpleAction *action, GVariant *param, gpointer data)
 {
 	TRACE_CALL(__func__);
@@ -2032,6 +2040,8 @@ GtkWidget *remmina_main_new(void)
 				g_cclosure_new_swap(G_CALLBACK(remmina_main_on_accel_application_preferences), NULL, NULL));
 	gtk_accel_group_connect(accel_group, GDK_KEY_F, GDK_CONTROL_MASK, 0,
 				g_cclosure_new_swap(G_CALLBACK(remmina_main_on_accel_search_toggle), remminamain, NULL));
+	gtk_accel_group_connect(accel_group, GDK_KEY_L, GDK_CONTROL_MASK, 0,
+				g_cclosure_new_swap(G_CALLBACK(remmina_main_on_accel_search_focus), remminamain, NULL));
 
 	/* Connect signals */
 	gtk_builder_connect_signals(remminamain->builder, NULL);
