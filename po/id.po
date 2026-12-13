@@ -14,13 +14,14 @@
 # DzEN/DzEN <dandyoctavian@gmail.com>, 2024.
 # Arif Budiman <arifpedia@gmail.com>, 2026.
 # Pavel Borecki <pavel.borecki@gmail.com>, 2026.
+# Andika Triwidada <andika@users.noreply.hosted.weblate.org>, 2026.
 msgid ""
 msgstr ""
 "Project-Id-Version: remmina\n"
 "Report-Msgid-Bugs-To: l10n@lists.remmina.org\n"
 "POT-Creation-Date: 2025-12-10 23:08+0900\n"
-"PO-Revision-Date: 2026-04-25 07:09+0000\n"
-"Last-Translator: Arif Budiman <arifpedia@gmail.com>\n"
+"PO-Revision-Date: 2026-12-13 13:51+0000\n"
+"Last-Translator: Andika Triwidada <andika@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Indonesian <https://hosted.weblate.org/projects/remmina/"
 "remmina/id/>\n"
 "Language: id\n"
@@ -28,7 +29,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.17.1-dev\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2014-04-10 15:03+0000\n"
 
 #: src/remmina_icon.c:143
@@ -4612,13 +4613,15 @@ msgstr "Sembunyikan bilah pencarian yang ditampilkan di jendela utama"
 
 #: data/ui/remmina_preferences.glade:832
 msgid "Follow system light/dark theme"
-msgstr ""
+msgstr "Mengikuti tema terang/gelap sistem"
 
 #: data/ui/remmina_preferences.glade:836
 msgid ""
 "Automatically switch between the light and dark theme to match the desktop "
 "setting, and keep in sync when it changes."
 msgstr ""
+"Secara otomatis beralih antara tema terang dan gelap agar cocok dengan "
+"pengaturan desktop, dan tetap selaras ketika berubah."
 
 #: data/ui/remmina_preferences.glade:850
 msgid "Prefer dark theme"
