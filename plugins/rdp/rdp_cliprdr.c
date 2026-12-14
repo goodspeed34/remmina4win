@@ -70,8 +70,6 @@ UINT32 remmina_rdp_cliprdr_get_format_from_gdkatom(GdkAtom atom)
 	rc = 0;
 	if (g_strcmp0("UTF8_STRING", name) == 0 || g_strcmp0("text/plain;charset=utf-8", name) == 0)
 		rc = CF_UNICODETEXT;
-	if (g_strcmp0("TEXT", name) == 0 || g_strcmp0("text/plain", name) == 0)
-		rc = CF_TEXT;
 	if (g_strcmp0("text/html", name) == 0)
 		rc = CB_FORMAT_HTML;
 	if (g_strcmp0("image/png", name) == 0)
@@ -522,11 +520,8 @@ static UINT remmina_rdp_cliprdr_server_format_list(CliprdrClientContext *context
 			gtk_target_list_add(list, atom, 0, CF_UNICODETEXT);
 		} else if (format->formatId == CF_TEXT) {
 			serverFormatName = "CF_TEXT";
-			gtkFormatName = "text/plain";
+			gtkFormatName = "text/plain;charset=utf-8";
 			GdkAtom atom = gdk_atom_intern(gtkFormatName, TRUE);
-			gtk_target_list_add(list, atom, 0, CF_TEXT);
-			/* Add also the older TEXT format for older applications */
-			atom = gdk_atom_intern("TEXT", TRUE);
 			gtk_target_list_add(list, atom, 0, CF_TEXT);
 		} else if (format->formatId == CF_DIB) {
 			serverFormatName = "CF_DIB";
