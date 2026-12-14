@@ -366,13 +366,25 @@ JsonNode *remmina_info_stats_get_os_info(void)
 	return r;
 }
 
+
+/**
+* environment variables which are useful for statistics
+*/
+const gchar* STAT_ENVIRONMENT_VARIABLES[] = {
+		"LANGUAGE",
+		"XDG_SESSION_DESKTOP",
+		"XDG_SESSION_TYPE",
+		"LANG",
+		NULL
+};
+
 /**
  * Gets the following user environment:
  *   - Gets the user’s locale (or NULL by default) corresponding to LC_ALL.
  *
  * @return a JSON Node structure containing the user’s environment.
  */
-static JsonNode *remmina_info_stats_get_user_env(void)
+static JsonNode *remmina_info_stats_get_user_env(gboolean full)
 {
 	TRACE_CALL(__func__);
 	JsonBuilder *b;
@@ -397,32 +409,42 @@ static JsonNode *remmina_info_stats_get_user_env(void)
 
 	json_builder_begin_object(b);
 
-	json_builder_set_member_name(b, "process_list");
-	plist = remmina_utils_run_command("ps aux");
-	if (!plist || plist[0] == '\0') {
-		json_builder_add_null_value(b);
-	}else {
-		json_builder_add_string_value(b, plist);
+	if (full) {
+		json_builder_set_member_name(b, "process_list");
+		plist = remmina_utils_run_command("ps aux");
+		if (!plist || plist[0] == '\0') {
+			json_builder_add_null_value(b);
+		}
+		else {
+			json_builder_add_string_value(b, plist);
+		}
+		g_free(plist);
 	}
-	g_free(plist);
 
 	json_builder_set_member_name(b, "language");
 	json_builder_add_string_value(b, language);
 
 	gchar *safe_ptr;
 	while (*uenv && env_len <= MAX_ENV_LEN) {
+		const gchar*name;
+		const gchar*value;
+
 		str = strtok_r(*uenv, "=", &safe_ptr);
 		if (str != NULL) {
 			env_len += strlen(str);
-			json_builder_set_member_name(b, str);
+			name = str;
 		}
 		str = strtok_r(NULL, "\n", &safe_ptr);
 		if (str != NULL) {
 			env_len += strlen(str);
-			json_builder_add_string_value(b, str);
+			value = str;
 		}
-		else{
-			json_builder_add_string_value(b, "");
+		else {
+			value = "";
+		}
+		if (full || g_strv_contains(STAT_ENVIRONMENT_VARIABLES, name)) {
+			json_builder_set_member_name(b, name);
+			json_builder_add_string_value(b, value);
 		}
 		uenv++;
 	}
@@ -1017,7 +1039,7 @@ JsonNode *remmina_info_stats_get_python(void)
  * not on the main thread.
  * @return a pointer to the JSON string.
  */
-JsonNode *remmina_info_stats_get_all(void)
+JsonNode *remmina_info_stats_get_all(gboolean full)
 {
 	TRACE_CALL(__func__);
 	JsonBuilder *b;
@@ -1042,7 +1064,7 @@ JsonNode *remmina_info_stats_get_all(void)
 	json_builder_set_member_name(b, "SYSTEM");
 	json_builder_add_value(b, n);
 
-	n = remmina_info_stats_get_user_env();
+	n = remmina_info_stats_get_user_env(full);
 	json_builder_set_member_name(b, "ENVIRONMENT");
 	json_builder_add_value(b, n);
 
@@ -1306,7 +1328,7 @@ gpointer remmina_info_stats_collector(void)
 {
 	JsonNode *n;
 
-	n = remmina_info_stats_get_all();
+	n = remmina_info_stats_get_all(FALSE);
 
 	/* Stats collecting is done. Notify main thread calling
 	 * remmina_info_stats_collector_done() */

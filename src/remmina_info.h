@@ -40,7 +40,7 @@
 
 G_BEGIN_DECLS
 
-JsonNode *remmina_info_stats_get_all(void);
+JsonNode *remmina_info_stats_get_all(gboolean full);
 JsonNode *remmina_info_stats_get_os_info(void);
 JsonNode *remmina_info_stats_get_python(void);
 JsonNode *remmina_info_stats_get_uid(void);
