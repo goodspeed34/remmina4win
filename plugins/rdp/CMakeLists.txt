@@ -45,6 +45,9 @@ set(REMMINA_PLUGIN_RDP_SRCS
     rdp_event.h
     rdp_file.c
     rdp_file.h
+    rdp_rdpw.c
+    rdp_rdpw.h
+    rdp_avd_cloud.h
     rdp_settings.c
     rdp_settings.h
     rdp_graphics.c
@@ -109,6 +112,17 @@ if(WITH_RDP_AUTH_AAD)
         target_link_libraries(remmina-plugin-rdp
             ${LIBSOUP_LIBRARIES}
             ${WEBKIT2GTK_LIBRARIES})
+        # Smart-card sign-in lists the card's certificates with GnuTLS'
+        # p11tool (package gnutls-bin or gnutls-utils), which is looked up in
+        # PATH when a card is read. Set this to pin an absolute path instead.
+        set(REMMINA_P11TOOL "" CACHE STRING
+            "Absolute path of the p11tool binary, or empty to search PATH at run time")
+        if(REMMINA_P11TOOL)
+            add_definitions(-DREMMINA_P11TOOL="${REMMINA_P11TOOL}")
+        endif()
+        target_sources(remmina-plugin-rdp PRIVATE
+            rdp_web_auth_pkcs11.c
+            rdp_web_auth_pkcs11.h)
     else()
         message(WARNING "Disabling RDP AAD authentication.")
     endif()
@@ -141,6 +155,10 @@ if(CUPS_FOUND)
     include_directories(${CUPS_INCLUDE_DIR})
     target_link_libraries(remmina-plugin-rdp
         ${REMMINA_COMMON_LIBRARIES} freerdp-client ${CUPS_LIBRARIES})
+endif()
+
+if(BUILD_TESTING)
+    add_subdirectory(test)
 endif()
 
 install(TARGETS remmina-plugin-rdp DESTINATION ${REMMINA_PLUGINDIR})

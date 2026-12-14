@@ -40,6 +40,8 @@
 
 #include "remmina/plugin.h"
 #include "rdp_plugin.h"
+#include "rdp_avd_cloud.h"
+#include "rdp_rdpw.h"
 #include "rdp_event.h"
 #include "rdp_graphics.h"
 #include "rdp_file.h"
@@ -68,9 +70,15 @@
 #else
 #define RDP2TCP_DVC_CHANNEL_NAME "rdp2tcp"
 #endif
+
+/* Response wait for the non-idempotent ARM gateway connection request;
+ * Azure Virtual Desktop session-host orchestration can exceed FreeRDP's
+ * 15 second FreeRDP_TcpConnectTimeout default. */
+#define ARM_GATEWAY_RESPONSE_TIMEOUT 60000u
 #include <freerdp/client/channels.h>
 #include <freerdp/client/cliprdr.h>
 #include <freerdp/client/cmdline.h>
+#include <freerdp/client.h>
 #include <freerdp/constants.h>
 #include <freerdp/error.h>
 #include <freerdp/event.h>
@@ -1756,6 +1764,41 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 	channels = rfi->clientContext.context.channels;
 
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
+	const gchar *rdpw_data = remmina_plugin_service->file_get_string(remminafile, "rdpw_data");
+	if (rdpw_data) {
+		gsize length = 0;
+		guchar *contents = g_base64_decode(rdpw_data, &length);
+		gchar *utf8 = remmina_rdpw_to_utf8((const gchar *)contents, length);
+		g_free(contents);
+		if (!utf8) {
+			remmina_plugin_service->protocol_plugin_set_error(
+				gp, "%s", _("The stored connection file is not valid text."));
+			return FALSE;
+		}
+#ifndef WITH_RDP_AUTH_AAD
+		if (remmina_rdpw_classify(utf8) == REMMINA_RDPW_AVD) {
+			g_free(utf8);
+			remmina_plugin_service->protocol_plugin_set_error(
+				gp, "%s", _("This build of Remmina lacks Azure AD support, which this "
+					    "Azure Virtual Desktop connection requires."));
+			return FALSE;
+		}
+#endif
+		gsize filtered_length = 0;
+		gchar *filtered = remmina_rdpw_filter_native_settings(utf8, &filtered_length);
+		g_free(utf8);
+		/* Nothing to hand over is not an error: the profile carries no AVD setting. */
+		if (!filtered || (filtered_length > 0 &&
+				  freerdp_client_settings_parse_connection_file_buffer(
+					  rfi->clientContext.context.settings,
+					  (const BYTE *)filtered, filtered_length) != 0)) {
+			g_free(filtered);
+			remmina_plugin_service->protocol_plugin_set_error(
+				gp, "%s", _("The stored connection file holds invalid or disallowed settings."));
+			return FALSE;
+		}
+		g_free(filtered);
+	}
 
 	gchar* ddir = remmina_plugin_service->file_get_user_datadir();
 	datapath = g_build_path("/",
@@ -2036,6 +2079,39 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 		freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_GatewayPort, gateway_port);
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_GatewayEnabled, TRUE);
 		freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_GatewayUseSameCredentials, TRUE);
+		/*
+		 * The gateway host is now final (set just above from the profile,
+		 * after every override). An Azure Virtual Desktop connection (ARM
+		 * gateway transport) may only reach a recognized Azure cloud, so
+		 * validate that host and configure the cloud's authority, scope, and
+		 * redirect format from it. Nothing is copied from the profile: the
+		 * gateway suffix decides which row of public constants applies. A
+		 * non-AVD profile is untouched.
+		 */
+		if (freerdp_settings_get_bool(rfi->clientContext.context.settings, FreeRDP_GatewayArmTransport)) {
+			rdpSettings *avd_settings = rfi->clientContext.context.settings;
+			const RemminaAvdCloud *cloud = remmina_avd_cloud_for_gateway(
+				freerdp_settings_get_string(avd_settings, FreeRDP_GatewayHostname));
+			if (!cloud) {
+				remmina_plugin_service->protocol_plugin_set_error(
+					gp, "%s", _("The Azure Virtual Desktop gateway is not a recognized Azure cloud; refusing to connect."));
+				return FALSE;
+			}
+			const gchar *authority = freerdp_settings_get_string(
+				avd_settings, FreeRDP_GatewayAzureActiveDirectory);
+			if (g_strcmp0(authority, remmina_avd_default_cloud()->authority) != 0) {
+				REMMINA_PLUGIN_DEBUG("avd-cloud: keeping the configured authority");
+			} else if (!freerdp_settings_set_string(avd_settings, FreeRDP_GatewayAzureActiveDirectory,
+								cloud->authority) ||
+				   !freerdp_settings_set_string(avd_settings, FreeRDP_GatewayAvdScope, cloud->scope) ||
+				   !freerdp_settings_set_string(avd_settings, FreeRDP_GatewayAvdAccessAadFormat,
+								cloud->redirect_format) ||
+				   !freerdp_settings_set_bool(avd_settings, FreeRDP_GatewayAvdUseTenantid, TRUE)) {
+				remmina_plugin_service->protocol_plugin_set_error(
+					gp, "%s", _("Could not configure Azure Virtual Desktop authentication."));
+				return FALSE;
+			}
+		}
 	}
 	/* Remote Desktop Gateway domain */
 	if (remmina_plugin_service->file_get_string(remminafile, "gateway_domain")) {
@@ -2415,7 +2491,20 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 		guint64 val = g_ascii_strtoull(cs, (gchar **)&endptr, 10);
 		if (val > 600000 || val <= 0)
 			val = 600000;
+		/* FreeRDP's own /timeout option applies the value to both settings;
+		 * gateway HTTP responses are read under FreeRDP_TcpConnectTimeout. */
 		freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_TcpAckTimeout, (UINT32)val);
+		freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_TcpConnectTimeout, (UINT32)val);
+	}
+#endif
+
+#ifdef WITH_RDP_AUTH_AAD
+	cs = remmina_plugin_service->file_get_string(remminafile, "timeout");
+	if ((cs == NULL || cs[0] == '\0') &&
+	    freerdp_settings_get_bool(rfi->clientContext.context.settings, FreeRDP_GatewayArmTransport) &&
+	    freerdp_settings_get_uint32(rfi->clientContext.context.settings, FreeRDP_TcpConnectTimeout) < ARM_GATEWAY_RESPONSE_TIMEOUT) {
+		freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_TcpConnectTimeout, ARM_GATEWAY_RESPONSE_TIMEOUT);
+		REMMINA_PLUGIN_DEBUG("avd-arm: response-timeout-ms=%u", ARM_GATEWAY_RESPONSE_TIMEOUT);
 	}
 #endif
 
