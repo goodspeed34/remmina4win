@@ -1701,6 +1701,286 @@ remmina_ssh_log_callback(ssh_session session, int priority, const char *message,
 	REMMINA_DEBUG(message);
 }
 
+#if LIBSSH_VERSION_INT >= SSH_VERSION_INT(0, 11, 0)
+/*
+ * ProxyJump support. While ssh_connect() runs, libssh connects to each jump
+ * host on a thread of its own, with a fresh session that knows nothing of the
+ * profile. These callbacks let jump hosts authenticate with the profile's
+ * credentials (SSH agent, the identity file with its saved passphrase, then the
+ * identities from ~/.ssh/config and the default ones) and report why a jump
+ * host failed, instead of a generic connection error.
+ *
+ * libssh never frees the callback structs and a jump thread can outlive a
+ * failed ssh_connect(), so the context is reference counted: each jump thread
+ * holds a reference from before_connection until its last callback.
+ */
+#define REMMINA_SSH_MAX_JUMPS 10
+
+typedef struct {
+	struct ssh_jump_callbacks_struct cb;
+	gchar *privkeyfile;
+	gchar *passphrase;
+	gboolean allow_ssh_rsa;
+	GMutex lock;
+	gboolean used;          /* A jump host has been contacted */
+	gchar *error;           /* Why the first failing jump host failed */
+} RemminaSSHJumpCtx;
+
+static void
+remmina_ssh_jump_ctx_clear(gpointer data)
+{
+	RemminaSSHJumpCtx *ctx = data;
+
+	g_free(ctx->privkeyfile);
+	if (ctx->passphrase) {
+		memset(ctx->passphrase, 0, strlen(ctx->passphrase));
+		g_free(ctx->passphrase);
+	}
+	g_free(ctx->error);
+	g_mutex_clear(&ctx->lock);
+}
+
+static void
+remmina_ssh_jump_ctx_unref(RemminaSSHJumpCtx *ctx)
+{
+	g_atomic_rc_box_release_full(ctx, remmina_ssh_jump_ctx_clear);
+}
+
+/* Takes ownership of error */
+static void
+remmina_ssh_jump_set_error(RemminaSSHJumpCtx *ctx, gchar *error)
+{
+	REMMINA_DEBUG("%s", error);
+	g_mutex_lock(&ctx->lock);
+	if (ctx->error == NULL)
+		ctx->error = error;
+	else
+		g_free(error);
+	g_mutex_unlock(&ctx->lock);
+}
+
+static gchar *
+remmina_ssh_jump_host_name(ssh_session session)
+{
+	char *host = NULL, *user = NULL;
+	unsigned int port = 0;
+	gchar *s;
+
+	ssh_options_get(session, SSH_OPTIONS_HOST, &host);
+	ssh_options_get(session, SSH_OPTIONS_USER, &user);
+	ssh_options_get_port(session, &port);
+	s = g_strdup_printf("%s%s%s:%u", user ? user : "", user ? "@" : "", host ? host : "?", port);
+	ssh_string_free_char(host);
+	ssh_string_free_char(user);
+	return s;
+}
+
+static int
+remmina_ssh_jump_before_connection(ssh_session session, void *userdata)
+{
+	RemminaSSHJumpCtx *ctx = userdata;
+
+	/* Released by this jump host's last callback */
+	g_atomic_rc_box_acquire(ctx);
+	g_mutex_lock(&ctx->lock);
+	ctx->used = TRUE;
+	g_mutex_unlock(&ctx->lock);
+
+	if (ctx->allow_ssh_rsa)
+		ssh_options_set(session, SSH_OPTIONS_PUBLICKEY_ACCEPTED_TYPES, "+ssh-rsa");
+#ifdef SNAP_BUILD
+	gchar *ssh_dir = g_strdup_printf("%s/.ssh", g_getenv("SNAP_USER_COMMON"));
+	ssh_options_set(session, SSH_OPTIONS_SSH_DIR, ssh_dir);
+	g_free(ssh_dir);
+#endif
+	return SSH_OK;
+}
+
+static int
+remmina_ssh_jump_verify_knownhost(ssh_session session, void *userdata)
+{
+	RemminaSSHJumpCtx *ctx = userdata;
+	enum ssh_known_hosts_e state;
+	const gchar *why;
+	gchar *host;
+
+	state = ssh_session_is_known_server(session);
+	if (state == SSH_KNOWN_HOSTS_OK)
+		return SSH_OK;
+
+	switch (state) {
+	case SSH_KNOWN_HOSTS_CHANGED:
+	case SSH_KNOWN_HOSTS_OTHER:
+		why = _("Its public key has changed. This means you are either under attack, or the administrator has changed the key.");
+		break;
+	case SSH_KNOWN_HOSTS_UNKNOWN:
+	case SSH_KNOWN_HOSTS_NOT_FOUND:
+		why = _("Its public key is not in the list of known SSH hosts. Connect to it once with ssh to verify and store it.");
+		break;
+	default:
+		why = ssh_get_error(session);
+	}
+	host = remmina_ssh_jump_host_name(session);
+	remmina_ssh_jump_set_error(ctx, g_strdup_printf(_("Could not verify the SSH jump host %s: %s"), host, why));
+	g_free(host);
+	remmina_ssh_jump_ctx_unref(ctx);
+	return SSH_ERROR;
+}
+
+static int
+remmina_ssh_jump_authenticate(ssh_session session, void *userdata)
+{
+	RemminaSSHJumpCtx *ctx = userdata;
+	ssh_key key = NULL;
+	gboolean key_unusable = FALSE;
+	const gchar *err;
+	gchar *host;
+	int rc = SSH_AUTH_DENIED;
+
+	if (g_getenv("SSH_AUTH_SOCK"))
+		rc = ssh_userauth_agent(session, NULL);
+	if (rc != SSH_AUTH_SUCCESS && ctx->privkeyfile) {
+		if (ssh_pki_import_privkey_file(ctx->privkeyfile, ctx->passphrase, NULL, NULL, &key) == SSH_OK) {
+			rc = ssh_userauth_publickey(session, NULL, key);
+			ssh_key_free(key);
+		} else {
+			key_unusable = TRUE;
+		}
+	}
+	if (rc != SSH_AUTH_SUCCESS)
+		rc = ssh_userauth_publickey_auto(session, NULL, ctx->passphrase);
+
+	if (rc != SSH_AUTH_SUCCESS) {
+		host = remmina_ssh_jump_host_name(session);
+		err = ssh_get_error(session);
+		remmina_ssh_jump_set_error(ctx, g_strdup_printf(_("Could not authenticate to the SSH jump host %s: %s%s%s"),
+								 host, (err && *err) ? err : _("Access denied."),
+								 key_unusable ? "\n" : "",
+								 key_unusable ? _("The private SSH key could not be loaded. Save its password in the profile, or add the key to the SSH agent.") : ""));
+		g_free(host);
+	}
+	remmina_ssh_jump_ctx_unref(ctx);
+	return rc == SSH_AUTH_SUCCESS ? SSH_OK : SSH_ERROR;
+}
+
+static void
+remmina_ssh_jump_setup(RemminaSSH *ssh)
+{
+	RemminaSSHJumpCtx *ctx;
+	gint i;
+
+	ctx = g_atomic_rc_box_new0(RemminaSSHJumpCtx);
+	g_mutex_init(&ctx->lock);
+	ctx->privkeyfile = g_strdup(ssh->privkeyfile);
+	ctx->passphrase = g_strdup(ssh->passphrase);
+	ctx->allow_ssh_rsa = ssh->allow_ssh_rsa;
+	ctx->cb.userdata = ctx;
+	ctx->cb.before_connection = remmina_ssh_jump_before_connection;
+	ctx->cb.verify_knownhost = remmina_ssh_jump_verify_knownhost;
+	ctx->cb.authenticate = remmina_ssh_jump_authenticate;
+	/* libssh consumes one entry per jump host */
+	for (i = 0; i < REMMINA_SSH_MAX_JUMPS; i++)
+		ssh_options_set(ssh->session, SSH_OPTIONS_PROXYJUMP_CB_LIST_APPEND, &ctx->cb);
+	ssh->jump_ctx = ctx;
+}
+
+/* Returns why a jump host failed (newly allocated, or NULL), and whether any
+ * jump host has been contacted at all */
+static gchar *
+remmina_ssh_jump_get_error(RemminaSSH *ssh, gboolean *used)
+{
+	RemminaSSHJumpCtx *ctx = ssh->jump_ctx;
+	gchar *error;
+
+	*used = FALSE;
+	if (ctx == NULL)
+		return NULL;
+	g_mutex_lock(&ctx->lock);
+	*used = ctx->used;
+	error = g_strdup(ctx->error);
+	g_mutex_unlock(&ctx->lock);
+	return error;
+}
+#endif
+
+static void
+remmina_ssh_jump_release(RemminaSSH *ssh)
+{
+#if LIBSSH_VERSION_INT >= SSH_VERSION_INT(0, 11, 0)
+	if (ssh->jump_ctx) {
+		remmina_ssh_jump_ctx_unref(ssh->jump_ctx);
+		ssh->jump_ctx = NULL;
+	}
+#endif
+}
+
+/*
+ * Arguments from the "Command arguments" field, as given to ssh, which take
+ * precedence over the profile and ~/.ssh/config. They are applied twice:
+ * before ~/.ssh/config is parsed, as libssh 0.12.2 and later keep the first
+ * value they get, and again right before connecting (again = TRUE), as older
+ * libssh let ~/.ssh/config override earlier options. The second time -i and
+ * -v are skipped, as they accumulate.
+ * ssh_options_getopt() supports -l -p -i -o -c -C -v; -J is handled here.
+ */
+static void
+remmina_ssh_apply_command_args(RemminaSSH *ssh, gboolean again)
+{
+	GError *err = NULL;
+	gchar **tokens = NULL;
+	GPtrArray *args;
+	const gchar *jump;
+	gint i, argc;
+
+	if (!g_shell_parse_argv(ssh->command_args, NULL, &tokens, &err)) {
+		if (!again)
+			REMMINA_DEBUG("Cannot parse the SSH command arguments “%s”: %s", ssh->command_args, err->message);
+		g_error_free(err);
+		return;
+	}
+
+	args = g_ptr_array_new();
+	g_ptr_array_add(args, "ssh");
+	for (i = 0; tokens[i]; i++) {
+		if (again && g_str_has_prefix(tokens[i], "-i")) {
+			if (tokens[i][2] == 0 && tokens[i + 1])
+				i++;
+			continue;
+		}
+		if (again && tokens[i][0] == '-' && tokens[i][1] == 'v' &&
+		    strspn(tokens[i] + 1, "v") == strlen(tokens[i] + 1))
+			continue;
+		if (!g_str_has_prefix(tokens[i], "-J")) {
+			g_ptr_array_add(args, tokens[i]);
+			continue;
+		}
+		jump = tokens[i][2] ? tokens[i] + 2 : tokens[++i];
+		if (jump == NULL)
+			break;
+#if LIBSSH_VERSION_INT >= SSH_VERSION_INT(0, 11, 0)
+		if (ssh_options_set(ssh->session, SSH_OPTIONS_PROXYJUMP, jump) == SSH_OK) {
+			if (!again)
+				REMMINA_DEBUG("SSH_OPTIONS_PROXYJUMP is now %s", jump);
+		} else {
+			REMMINA_DEBUG("Invalid -J argument “%s”: %s", jump, ssh_get_error(ssh->session));
+		}
+#else
+		if (!again)
+			REMMINA_DEBUG("-J %s is not supported by this libssh version", jump);
+#endif
+	}
+	argc = args->len;
+	g_ptr_array_add(args, NULL);
+	if (argc > 1 && ssh_options_getopt(ssh->session, &argc, (char **)args->pdata) != SSH_OK)
+		REMMINA_DEBUG("ssh command line has not been correctly parsed: %s", ssh_get_error(ssh->session));
+	/* ssh_options_getopt() leaves the arguments it does not know in argv */
+	for (i = 1; i < argc && !again; i++)
+		REMMINA_DEBUG("Unsupported SSH command argument ignored: %s", (gchar *)g_ptr_array_index(args, i));
+
+	g_ptr_array_free(args, TRUE);
+	g_strfreev(tokens);
+}
+
 gboolean
 remmina_ssh_init_session(RemminaSSH *ssh)
 {
@@ -1718,9 +1998,12 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 	char ipstr[INET6_ADDRSTRLEN];
 	void *addr4=NULL;
 	void *addr6=NULL;
-	gchar* args[100]; //Should be much smaller, but set 100 to be safe
+	gboolean set_port;
+	gint port;
+	gchar *profile_user;
 
 	ssh->callback = g_new0(struct ssh_callbacks_struct, 1);
+	remmina_ssh_jump_release(ssh);
 
 	/* Init & startup the SSH session */
 	REMMINA_DEBUG("server=%s port=%d is_tunnel=%s tunnel_entrance_host=%s tunnel_entrance_port=%d",
@@ -1743,16 +2026,28 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 		return FALSE;
 	}
 
-	/* Set connection host/port */
+	/* Set connection host/port.
+	 * libssh 0.12.2 and later keep the options set before
+	 * ssh_options_parse_config() instead of letting ~/.ssh/config override
+	 * them, so the port is only set when it was given explicitly: otherwise
+	 * ~/.ssh/config, or the default 22, provides it. A direct connection to
+	 * the profile's server without a port in it counts as not explicit. */
 	if (ssh->is_tunnel) {
 		ssh_options_set(ssh->session, SSH_OPTIONS_HOST, ssh->server);
-		ssh_options_set(ssh->session, SSH_OPTIONS_PORT, &ssh->port);
-		REMMINA_DEBUG("Setting SSH_OPTIONS_HOST to %s and SSH_OPTIONS_PORT to %d", ssh->server, ssh->port);
+		port = ssh->port;
+		set_port = ssh->port_explicit;
 	} else {
 		ssh_options_set(ssh->session, SSH_OPTIONS_HOST, ssh->tunnel_entrance_host);
-		ssh_options_set(ssh->session, SSH_OPTIONS_PORT, &ssh->tunnel_entrance_port);
-		REMMINA_DEBUG("Setting SSH_OPTIONS_HOST to %s and SSH_OPTIONS_PORT to %d", ssh->tunnel_entrance_host, ssh->tunnel_entrance_port);
+		port = ssh->tunnel_entrance_port;
+		set_port = ssh->port_explicit ||
+			   ssh->tunnel_entrance_port != ssh->port ||
+			   g_strcmp0(ssh->tunnel_entrance_host, ssh->server) != 0;
 	}
+	if (set_port)
+		ssh_options_set(ssh->session, SSH_OPTIONS_PORT, &port);
+	REMMINA_DEBUG("Setting SSH_OPTIONS_HOST to %s and SSH_OPTIONS_PORT to %d%s",
+		      ssh->is_tunnel ? ssh->server : ssh->tunnel_entrance_host, port,
+		      set_port ? "" : " (unless set in ssh_config)");
 
 	if (ssh->allow_ssh_rsa){
 		ssh_options_set(ssh->session, SSH_OPTIONS_PUBLICKEY_ACCEPTED_TYPES, "+ssh-rsa");
@@ -1780,6 +2075,19 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 	ssh->callback->userdata = ssh;
 	ssh_set_callbacks(ssh->session, ssh->callback);
 
+	/* A username given in the profile takes precedence over ~/.ssh/config, as "ssh -l" does */
+	profile_user = (ssh->user && *ssh->user != 0) ? g_strdup(ssh->user) : NULL;
+	if (profile_user)
+		ssh_options_set(ssh->session, SSH_OPTIONS_USER, profile_user);
+
+	/* Then the command arguments, which override the profile and ~/.ssh/config */
+	if (ssh->is_tunnel && ssh->command_args && *ssh->command_args != 0)
+		remmina_ssh_apply_command_args(ssh, FALSE);
+
+#if LIBSSH_VERSION_INT >= SSH_VERSION_INT(0, 11, 0)
+	remmina_ssh_jump_setup(ssh);
+#endif
+
 	/* As the latest parse the ~/.ssh/config file */
 	if (g_strcmp0(ssh->tunnel_entrance_host, "127.0.0.1") == 0) {
 		REMMINA_DEBUG("SSH_OPTIONS_HOST temporary set to the destination host as ssh->tunnel_entrance_host is 127.0.0.1,");
@@ -1796,19 +2104,14 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 		REMMINA_DEBUG("Setting SSH_OPTIONS_HOST to ssh->tunnel_entrance_host is 127.0.0.1,");
 		ssh_options_set(ssh->session, SSH_OPTIONS_HOST, ssh->tunnel_entrance_host);
 	}
-	if (!ssh->user || *ssh->user == 0) {
-    rc = ssh_options_get(ssh->session, SSH_OPTIONS_USER, &parsed_config);
-    if (rc == SSH_OK) {
-      if (ssh->user)
-        g_free(ssh->user);
-      ssh->user = g_strdup(parsed_config);
-      ssh_string_free_char(parsed_config);
-    } else {
-      REMMINA_DEBUG("Parsing ssh_config for SSH_OPTIONS_USER returned an error: %s", ssh_get_error(ssh->session));
-    }
-  }
-  ssh_options_set(ssh->session, SSH_OPTIONS_USER, ssh->user);
-	REMMINA_DEBUG("SSH_OPTIONS_USER is now %s", ssh->user);
+
+	/* libssh before 0.12.2 lets ~/.ssh/config override the options set
+	 * earlier: set again those given explicitly */
+	if (set_port)
+		ssh_options_set(ssh->session, SSH_OPTIONS_PORT, &port);
+	if (profile_user)
+		ssh_options_set(ssh->session, SSH_OPTIONS_USER, profile_user);
+	g_free(profile_user);
 
 	/* SSH_OPTIONS_PROXYCOMMAND */
 	rc = ssh_options_get(ssh->session, SSH_OPTIONS_PROXYCOMMAND, &parsed_config);
@@ -1892,36 +2195,62 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 	else
 		REMMINA_DEBUG("SSH_OPTIONS_COMPRESSION does not have a valid value. %s", ssh->compression);
 
+	/* The command arguments again, over the settings above and, with libssh
+	 * before 0.12.2, over ~/.ssh/config */
+	if (ssh->is_tunnel && ssh->command_args && *ssh->command_args != 0)
+		remmina_ssh_apply_command_args(ssh, TRUE);
 
-	//Parse command line ssh arguments, if any exist
-	if (ssh->command_args){
-		gchar* command_args = g_strdup(ssh->command_args);
-		int arg_count = 1;
-		args[0] = "ssh";
-		char *token = strtok(command_args, " ");
-		while (token != NULL){
-			args[arg_count] = token;
-			token = strtok(NULL, " ");
-			arg_count += 1;
-		}
-		args[arg_count] = NULL;
-		if (ssh_options_getopt(ssh->session, &arg_count, args)){
-			REMMINA_DEBUG("ssh command line has not been correctly parsed");
-		}
-		g_free(command_args);
+	/* The effective username: from the command arguments, the profile,
+	 * ~/.ssh/config, or else the local one */
+	rc = ssh_options_get(ssh->session, SSH_OPTIONS_USER, &parsed_config);
+	if (rc != SSH_OK) {
+		ssh_options_set(ssh->session, SSH_OPTIONS_USER, NULL);
+		rc = ssh_options_get(ssh->session, SSH_OPTIONS_USER, &parsed_config);
 	}
-
+	if (rc == SSH_OK) {
+		g_free(ssh->user);
+		ssh->user = g_strdup(parsed_config);
+		ssh_string_free_char(parsed_config);
+	} else {
+		REMMINA_DEBUG("Parsing ssh_config for SSH_OPTIONS_USER returned an error: %s", ssh_get_error(ssh->session));
+	}
+	REMMINA_DEBUG("SSH_OPTIONS_USER is now %s", ssh->user);
 
 	// Handle the dual IPv4 / IPv6 stack
 	// Prioritize IPv6 and fallback to IPv4
 	if (ssh_connect(ssh->session)) {
 		unsigned short int success = 0;
+		gchar *first_error = g_strdup(ssh_get_error(ssh->session));
+		gchar *proxycommand = NULL;
+		gchar *jump_error = NULL;
+		gboolean via_jump = FALSE;
 
-		// Run the DNS resolution 
+		// Run the DNS resolution
 		// First retrieve host from the ssh->session structure
 		ssh_options_get(ssh->session, SSH_OPTIONS_HOST, &hostname);
-		unsigned int set_port;
+		unsigned int set_port = 0;
 		ssh_options_get_port(ssh->session, &set_port);
+
+#if LIBSSH_VERSION_INT >= SSH_VERSION_INT(0, 11, 0)
+		jump_error = remmina_ssh_jump_get_error(ssh, &via_jump);
+#endif
+		if (via_jump || ssh_options_get(ssh->session, SSH_OPTIONS_PROXYCOMMAND, &proxycommand) == SSH_OK) {
+			/* The jump host or the proxy command resolves and reaches the
+			 * destination: retrying with local addresses would bypass them */
+			g_free(ssh->error);
+			if (via_jump)
+				ssh->error = g_strdup_printf(_("Could not connect to %s:%u through the SSH jump host.\n%s"),
+							     hostname, set_port, jump_error ? jump_error : first_error);
+			else
+				ssh->error = g_strdup_printf(_("Could not connect to %s:%u through the SSH proxy command.\n%s"),
+							     hostname, set_port, first_error);
+			REMMINA_DEBUG("%s", ssh->error);
+			ssh_string_free_char(proxycommand);
+			ssh_string_free_char(hostname);
+			g_free(jump_error);
+			g_free(first_error);
+			return FALSE;
+		}
 		// Call getaddrinfo
 		memset(&hints, 0, sizeof(hints));
 		hints.ai_family = AF_INET6;
@@ -1958,8 +2287,10 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 			hints.ai_family = AF_INET;
 			hints.ai_socktype = SOCK_STREAM;
 			if ((getaddrinfo(hostname, NULL, &hints, &aitop)) != 0) {
-				ssh->error = g_strdup_printf("Could not resolve hostname %s to IPv4", hostname);
+				g_free(ssh->error);
+				ssh->error = g_strdup_printf("Could not resolve hostname %s to IPv4. %s", hostname, first_error);
 				REMMINA_DEBUG(ssh->error);
+				g_free(first_error);
 				return FALSE;
 			}
 			else {
@@ -1973,7 +2304,8 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 					REMMINA_DEBUG("Setting SSH_OPTIONS_HOST to IPv4 %s", ipstr);
 					if (ssh_connect(ssh->session)) {
 						ssh_disconnect(ssh->session);
-						ssh->error = g_strdup_printf("Error connecting to %s:%d ", hostname, set_port);
+						g_free(ssh->error);
+						ssh->error = g_strdup_printf("Error connecting to %s:%d. %s", hostname, set_port, first_error);
 						REMMINA_DEBUG("IPv4 session failed");
 					} else {
 						success = 1;
@@ -1985,6 +2317,7 @@ remmina_ssh_init_session(RemminaSSH *ssh)
 				freeaddrinfo(aitop);
 			}
 		}
+		g_free(first_error);
 		if (success == 0){
 			return FALSE;
 		}
@@ -2062,6 +2395,9 @@ remmina_ssh_init_from_file(RemminaSSH *ssh, RemminaFile *remminafile, gboolean i
 
 	ssh->tunnel_entrance_host = NULL;
 	ssh->tunnel_entrance_port = 0;
+	ssh->port = 0;
+	ssh->port_explicit = FALSE;
+	ssh->jump_ctx = NULL;
 
 	username = remmina_file_get_string(remminafile, is_tunnel ? "ssh_tunnel_username" : "username");
 	privatekey = remmina_file_get_string(remminafile, is_tunnel ? "ssh_tunnel_privatekey" : "ssh_privatekey");
@@ -2078,10 +2414,11 @@ remmina_ssh_init_from_file(RemminaSSH *ssh, RemminaFile *remminafile, gboolean i
 				server = "localhost";
 			REMMINA_DEBUG("Calling remmina_public_get_server_port");
 			remmina_public_get_server_port(server, 22, &ssh->server, &ssh->port);
-			ssh->port = 22;
+			/* Port 22 unless ~/.ssh/config sets another one */
+			ssh->port = 0;
 		} else {
 			REMMINA_DEBUG("Calling remmina_public_get_server_port");
-			remmina_public_get_server_port(server, 22, &ssh->server, &ssh->port);
+			remmina_public_get_server_port(server, 0, &ssh->server, &ssh->port);
 		}
 		REMMINA_DEBUG("server:port = %s, server = %s, port = %d", server, ssh->server, ssh->port);
 	} else {
@@ -2090,9 +2427,13 @@ remmina_ssh_init_from_file(RemminaSSH *ssh, RemminaFile *remminafile, gboolean i
 		if (server == NULL || server[0] == 0)
 			server = "localhost";
 		REMMINA_DEBUG("Calling remmina_public_get_server_port");
-		remmina_public_get_server_port(server, 22, &ssh->server, &ssh->port);
+		remmina_public_get_server_port(server, 0, &ssh->server, &ssh->port);
 		REMMINA_DEBUG("server:port = %s, server = %s, port = %d", server, ssh->server, ssh->port);
 	}
+	/* Without a port in the server field ~/.ssh/config may provide one */
+	ssh->port_explicit = (ssh->port != 0);
+	if (ssh->port == 0)
+		ssh->port = 22;
 
 	if (ssh->server[0] == '\0') {
 		g_free(ssh->server);
@@ -2103,9 +2444,26 @@ remmina_ssh_init_from_file(RemminaSSH *ssh, RemminaFile *remminafile, gboolean i
 
 	REMMINA_DEBUG("Initialized SSH struct from file with ssh->server = %s and SSH->port = %d", ssh->server, ssh->port);
 
-	ssh->user = g_strdup(username ? username : NULL);
+	/* "user@host" in the server field, as ssh accepts it. The username field wins. */
+	ssh->user = NULL;
+	if (ssh->server && (s = strrchr(ssh->server, '@')) != NULL) {
+		if (username == NULL || username[0] == 0)
+			ssh->user = g_strndup(ssh->server, s - ssh->server);
+		s = g_strdup(s + 1);
+		g_free(ssh->server);
+		ssh->server = s;
+	}
+	if (ssh->user == NULL)
+		ssh->user = g_strdup(username ? username : NULL);
 	ssh->password = NULL;
 	ssh->auth = remmina_file_get_int(remminafile, is_tunnel ? "ssh_tunnel_auth" : "ssh_auth", 0);
+	/* The saved private key password, so that the identity file can be used
+	 * to authenticate to ProxyJump hosts, which happens while connecting */
+	if (ssh->auth == SSH_AUTH_PUBLICKEY || ssh->auth == SSH_AUTH_AUTO_PUBLICKEY) {
+		const gchar *passphrase = remmina_file_get_string(remminafile, is_tunnel ? "ssh_tunnel_passphrase" : "ssh_passphrase");
+		if (passphrase && passphrase[0] != 0)
+			ssh->passphrase = g_strdup(passphrase);
+	}
 	ssh->charset = g_strdup(remmina_file_get_string(remminafile, "ssh_charset"));
 	ssh->kex_algorithms = g_strdup(remmina_file_get_string(remminafile, is_tunnel ? "ssh_tunnel_kex_algorithms" : "ssh_kex_algorithms"));
 	ssh->ciphers = g_strdup(remmina_file_get_string(remminafile, is_tunnel ? "ssh_tunnel_ciphers" : "ssh_ciphers"));
@@ -2169,6 +2527,8 @@ remmina_ssh_init_from_ssh(RemminaSSH *ssh, const RemminaSSH *ssh_src)
 	ssh->compression = ssh_src->compression;
 	ssh->tunnel_entrance_host = g_strdup(ssh_src->tunnel_entrance_host);
 	ssh->tunnel_entrance_port = ssh_src->tunnel_entrance_port;
+	ssh->port_explicit = ssh_src->port_explicit;
+	ssh->jump_ctx = NULL;
 
 	return TRUE;
 }
@@ -2207,6 +2567,7 @@ remmina_ssh_free(RemminaSSH *ssh)
 		ssh_free(ssh->session);
 		ssh->session = NULL;
 	}
+	remmina_ssh_jump_release(ssh);
 	g_free(ssh->callback);
 	g_free(ssh->server);
 	g_free(ssh->user);
@@ -3050,17 +3411,7 @@ remmina_ssh_shell_thread(gpointer data)
 		return NULL;
 	}
 
-#if LIBSSH_VERSION_INT >= SSH_VERSION_INT(0, 11, 0)
-	// Avoid inheriting terminal modes from Remmina's stdin. Send only TTY_OP_END
-	// (0x00) so the remote server keeps its default PTY modes.
-	const unsigned char tty_modes[] = { 0 };
-	ret = ssh_channel_request_pty_size_modes(channel, "xterm", 80, 24, tty_modes, sizeof(tty_modes));
-#else
-	ret = ssh_channel_request_pty(channel);
-#endif
-	if (ret != SSH_OK) {
-		REMMINA_WARNING("Could not request PTY: %s", ssh_get_error(REMMINA_SSH(shell)->session));
-	}
+	ssh_channel_request_pty(channel);
 
 	// SSH Callbacks
 	struct ssh_callbacks_struct cb =
