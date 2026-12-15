@@ -1471,7 +1471,23 @@ static BOOL remmina_rdp_event_create_cursor(RemminaProtocolWidget *gp, RemminaPl
 	rfContext *rfi = GET_PLUGIN_DATA(gp);
 	rdpPointer *pointer = (rdpPointer *)ui->cursor.pointer;
 	cairo_surface_t *surface;
-	UINT8 *data = malloc(pointer->width * pointer->height * 4);
+	UINT8 *data;
+
+	if (!rfi || !pointer) {
+		return FALSE;
+	}
+
+	if (pointer->width == 0 || pointer->height == 0) {
+		// Treat zero-dimension pointer updates as a hidden cursor to avoid
+		// XCreatePixmap(0, 0) BadValue aborts under X11 (e.g. from gnome-remote-desktop).
+		((rfPointer *)ui->cursor.pointer)->cursor = gdk_cursor_new_for_display(rfi->display, GDK_BLANK_CURSOR);
+		return TRUE;
+	}
+
+	data = malloc((size_t)pointer->width * pointer->height * 4);
+	if (!data) {
+		return FALSE;
+	}
 
 	if (!freerdp_image_copy_from_pointer_data(
 		    (BYTE *)data, PIXEL_FORMAT_BGRA32,
@@ -1489,6 +1505,15 @@ static BOOL remmina_rdp_event_create_cursor(RemminaProtocolWidget *gp, RemminaPl
 	cairo_surface_mark_dirty(surface);
 	cairo_surface_destroy(surface);
 	free(data);
+
+	if (!pixbuf || gdk_pixbuf_get_width(pixbuf) <= 0 || gdk_pixbuf_get_height(pixbuf) <= 0) {
+		if (pixbuf) {
+			g_object_unref(pixbuf);
+		}
+		((rfPointer *)ui->cursor.pointer)->cursor = gdk_cursor_new_for_display(rfi->display, GDK_BLANK_CURSOR);
+		return TRUE;
+	}
+
 	((rfPointer *)ui->cursor.pointer)->cursor = gdk_cursor_new_from_pixbuf(rfi->display, pixbuf, pointer->xPos, pointer->yPos);
 	g_object_unref(pixbuf);
 
