@@ -2091,6 +2091,30 @@ static gboolean remmina_rdp_main(RemminaProtocolWidget *gp)
 	}
 
 
+#ifdef FREERDP_HAS_REMOTE_SHADOW
+	cs = remmina_plugin_service->file_get_string(remminafile, "shadow_session");
+	if (cs && *cs) {
+		gchar *endptr = NULL;
+		guint64 id = g_ascii_strtoull(cs, &endptr, 10);
+		/* g_ascii_strtoull accepts a sign and leading spaces: "-0" must not mean session 0 */
+		if (!g_ascii_isdigit(cs[0]) || endptr == cs || *endptr != '\0' || id > G_MAXUINT32) {
+			remmina_plugin_service->protocol_plugin_set_error(gp, _("Invalid shadow session ID “%s”."), cs);
+			return FALSE;
+		}
+		/* An older libfreerdp3 than the headers rejects these keys; going on would log in
+		 * normally and lock the console user out, which shadowing is meant to avoid. */
+		if (!freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_RemoteShadowMode, TRUE) ||
+		    !freerdp_settings_set_uint32(rfi->clientContext.context.settings, FreeRDP_RemoteShadowSessionId, (UINT32)id) ||
+		    !freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_RemoteShadowControl,
+					       remmina_plugin_service->file_get_int(remminafile, "shadow_control", FALSE) ? TRUE : FALSE) ||
+		    !freerdp_settings_set_bool(rfi->clientContext.context.settings, FreeRDP_RemoteShadowNoConsentPrompt,
+					       remmina_plugin_service->file_get_int(remminafile, "shadow_noconsent", FALSE) ? TRUE : FALSE)) {
+			remmina_plugin_service->protocol_plugin_set_error(gp, _("The FreeRDP library in use does not support session shadowing."));
+			return FALSE;
+		}
+	}
+#endif
+
 	if (remmina_plugin_service->file_get_string(remminafile, "loadbalanceinfo")) {
 		const gchar *tmp = strdup(remmina_plugin_service->file_get_string(remminafile, "loadbalanceinfo"));
 		freerdp_settings_set_pointer_len(rfi->clientContext.context.settings, FreeRDP_LoadBalanceInfo, tmp, strlen(tmp));
@@ -3027,8 +3051,11 @@ static gboolean remmina_rdp_close_connection(RemminaProtocolWidget *gp)
 	}
 
 	if (rfi->is_reconnecting) {
-		/* Special case: window closed when attempting to reconnect */
+		/* Special case: window closed when attempting to reconnect.
+		 * Also abort the attempt in progress: it can wait for a TCP connect
+		 * timeout, or for a shadowed session user to answer the consent prompt. */
 		rfi->stop_reconnecting_requested = TRUE;
+		freerdp_abort_connect_context(&rfi->clientContext.context);
 		return FALSE;
 	}
 
@@ -3441,6 +3468,11 @@ static const RemminaProtocolSetting remmina_rdp_advanced_settings[] =
 	{ REMMINA_PROTOCOL_SETTING_TYPE_SELECT,	  "rdp_idle_keypress_time",    N_("Press keys when connection is idle"),		 FALSE, idle_keypress_time_list,	  NULL							},
 	{ REMMINA_PROTOCOL_SETTING_TYPE_SELECT,	  "rdp_idle_keypress_combo",    N_("Keys combination"),		 FALSE, idle_keypress_combo_list,	  NULL							},
 
+#ifdef FREERDP_HAS_REMOTE_SHADOW
+	{ REMMINA_PROTOCOL_SETTING_TYPE_TEXT,	  "shadow_session",	    N_("Shadow session ID"),				 FALSE, NULL,		  N_("Join this session of the server, like mstsc /shadow, instead of logging in. The user of the session stays logged in and sees the same screen. 1 is usually the console session. Leave empty for a normal connection.") },
+	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	  "shadow_control",	    N_("Shadow: control keyboard and mouse"),		 TRUE,	NULL,		  N_("Without it the shadowed session is view only")								 },
+	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	  "shadow_noconsent",	    N_("Shadow: do not ask the session user"),		 TRUE,	NULL,		  N_("The server's shadow policy must allow it")								 },
+#endif
 	{ REMMINA_PROTOCOL_SETTING_TYPE_ASSISTANCE,	  "assistance_mode",	    N_("Attempt to connect in assistance mode"),	TRUE,	NULL																 },
 	{ REMMINA_PROTOCOL_SETTING_TYPE_CHECK,	  "preferipv6",		    N_("Prefer IPv6 AAAA record over IPv4 A record"),	 TRUE,	NULL,		  NULL														 },
 #if FREERDP_CHECK_VERSION(3, 6, 2)

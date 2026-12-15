@@ -76,6 +76,16 @@ target_link_libraries(remmina-plugin-rdp
     ${REMMINA_COMMON_LIBRARIES}
     freerdp-client)
 
+# Session shadowing (mstsc /shadow) needs a FreeRDP with the RemoteShadow settings,
+# built with libsmb2
+if(WITH_FREERDP3 AND EXISTS ${FreeRDP_INCLUDE_DIR}/freerdp/settings_keys.h)
+    file(READ ${FreeRDP_INCLUDE_DIR}/freerdp/settings_keys.h FREERDP_SETTINGS_KEYS_CONTENT)
+    if("${FREERDP_SETTINGS_KEYS_CONTENT}" MATCHES "FreeRDP_RemoteShadowMode")
+        add_definitions(-DFREERDP_HAS_REMOTE_SHADOW)
+        message(STATUS "FreeRDP supports session shadowing")
+    endif()
+endif()
+
 option(WITH_RDP_AUTH_AAD "Enable AAD authentication support" OFF)
 if(WITH_RDP_AUTH_AAD)
     if(WITH_FREERDP3)
