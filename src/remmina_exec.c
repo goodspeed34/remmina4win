@@ -234,6 +234,120 @@ static void remmina_exec_autostart_cb(RemminaFile *remminafile, gpointer user_da
 
 }
 
+// Unescape percent-encoded sequences where valid (%XX), preserving literal '%' characters
+// that are not followed by two hexadecimal digits (unlike g_uri_unescape_string which returns NULL).
+static gchar *remmina_exec_unescape_uri_component(const gchar *str)
+{
+	if (str == NULL) {
+		return NULL;
+	}
+
+	GString *result = g_string_sized_new(strlen(str));
+	const gchar *p = str;
+
+	while (*p != '\0') {
+		if (*p == '%' &&
+		    *(p + 1) != '\0' && g_ascii_isxdigit(*(p + 1)) &&
+		    *(p + 2) != '\0' && g_ascii_isxdigit(*(p + 2))) {
+			gint hi = g_ascii_xdigit_value(*(p + 1));
+			gint lo = g_ascii_xdigit_value(*(p + 2));
+			gchar decoded = (gchar)((hi << 4) | lo);
+			if (decoded != '\0') {
+				g_string_append_c(result, decoded);
+				p += 3;
+				continue;
+			}
+		}
+		g_string_append_c(result, *p);
+		p++;
+	}
+
+	return g_string_free(result, FALSE);
+}
+
+// Find the position of the % character that separates the URI from the connection name.
+// If the URI contains a userinfo section (username:password@host), it will not search
+// to the left of the '@' delimiter, allowing literal '%' characters in passwords.
+// In the host[:port] portion (outside IPv6 brackets), any '%' is treated as the connection
+// name separator even if the connection name starts with hex characters (e.g. %db-server).
+static const gchar *remmina_exec_find_connection_name_separator(const gchar *data)
+{
+	const gchar *auth_start;
+	const gchar *auth_end;
+	const gchar *userinfo_end = NULL;
+	const gchar *host_start;
+	const gchar *host_scan;
+	const gchar *p;
+
+	if (data == NULL) {
+		return NULL;
+	}
+
+	/* Find the start of authority after "://" */
+	auth_start = strstr(data, "://");
+	if (auth_start == NULL) {
+		return NULL;
+	}
+	auth_start += 3;
+
+	/* Find the end of authority (first '/' or '?') */
+	auth_end = auth_start;
+	while (*auth_end != '\0' && *auth_end != '/' && *auth_end != '?') {
+		auth_end++;
+	}
+
+	/* Find the last '@' inside the authority part */
+	p = auth_start;
+	while (p < auth_end) {
+		if (*p == '@') {
+			userinfo_end = p;
+		}
+		p++;
+	}
+
+	host_start = (userinfo_end != NULL) ? (userinfo_end + 1) : auth_start;
+	host_scan = host_start;
+	if (*host_scan == '[') {
+		const gchar *close_bracket = strchr(host_scan, ']');
+		if (close_bracket != NULL && close_bracket < auth_end) {
+			host_scan = close_bracket + 1;
+		} else {
+			host_scan = auth_end;
+		}
+	}
+
+	// If there is no path or query string ('/' or '?'), the URI ends right after host[:port].
+	// Any '%' in host[:port] (outside IPv6 '[...]') is the connection name separator,
+	// even if the connection name starts with two hex digits (e.g. %db-server, %backup).
+	if (*auth_end == '\0') {
+		while (host_scan < auth_end) {
+			if (*host_scan == '%') {
+				return host_scan;
+			}
+			host_scan++;
+		}
+		return NULL;
+	}
+
+	// When a path or query string is present (e.g. vnc://host?VncPassword=...),
+	// search right-to-left for a '%' not followed by two hex digits, or any '%' inside host[:port].
+	p = data + strlen(data);
+	while (p > host_scan) {
+		p--;
+		if (*p == '%') {
+			if (p < auth_end) {
+				return p;
+			}
+			if (*(p + 1) != '\0' && g_ascii_isxdigit(*(p + 1)) &&
+			    *(p + 2) != '\0' && g_ascii_isxdigit(*(p + 2))) {
+				continue;
+			}
+			return p;
+		}
+	}
+	return NULL;
+}
+
 static void remmina_exec_connect(const gchar *data)
 {
 	TRACE_CALL(__func__);
@@ -242,7 +356,6 @@ static void remmina_exec_connect(const gchar *data)
 	gchar **protocolserver;
 	gchar *server;
 	RemminaFile *remminafile;
-	gchar **userat;
 	gchar **userpass;
 	gchar *user;
 	gchar *password;
@@ -253,14 +366,16 @@ static void remmina_exec_connect(const gchar *data)
 	gchar **querystringpartkv;
 	gchar *value;
 	gchar *temp;
-	gchar **conn_name = NULL;
-	gchar *connection_name = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *connection_name = NULL;
 	GError *error = NULL;
+	const gchar *sep;
 
-	if (strstr(data, "\%") != NULL){
-		conn_name = g_strsplit(data, "\%", 2);
-		connection_name = conn_name[1];
-		data = conn_name[0];
+	sep = remmina_exec_find_connection_name_separator(data);
+	if (sep != NULL) {
+		connection_name = g_strdup(sep + 1);
+		uri = g_strndup(data, sep - data);
+		data = uri;
 	}
 
 	protocol = NULL;
@@ -305,24 +420,37 @@ static void remmina_exec_connect(const gchar *data)
 	// Support loading .remmina files using handler
 	if ((temp = strrchr(server, '.')) != NULL && g_strcmp0(temp + 1, "remmina") == 0) {
 		g_strfreev(protocolserver);
-		temp = g_uri_unescape_string(server, NULL);
+		temp = remmina_exec_unescape_uri_component(server);
 		g_free(server);
 		server = temp;
 		rcw_open_from_filename(server);
+		g_free(server);
 		return;
 	}
 
 	remminafile = remmina_file_new();
 
-	// Check for username@server
-	if ((strcmp(protocol, "RDP") == 0 || strcmp(protocol, "VNC") == 0 || strcmp(protocol, "SSH") == 0) && strstr(server, "@") != NULL) {
-		userat = g_strsplit(server, "@", 2);
+	// Check for username@server (find the last '@' in the authority section)
+	const gchar *server_auth_end = server;
+	while (*server_auth_end != '\0' && *server_auth_end != '/' && *server_auth_end != '?') {
+		server_auth_end++;
+	}
+	const gchar *last_at = NULL;
+	for (const gchar *p = server; p < server_auth_end; p++) {
+		if (*p == '@') {
+			last_at = p;
+		}
+	}
+
+	if ((strcmp(protocol, "RDP") == 0 || strcmp(protocol, "VNC") == 0 || strcmp(protocol, "SSH") == 0) && last_at != NULL) {
+		gchar *userinfo = g_strndup(server, last_at - server);
+		gchar *hostpart = g_strdup(last_at + 1);
 
 		// Check for username:password
-		if (strstr(userat[0], ":") != NULL) {
-			userpass = g_strsplit(userat[0], ":", 2);
-			user = g_uri_unescape_string(userpass[0], NULL);
-			password = g_uri_unescape_string(userpass[1], NULL);
+		if (strstr(userinfo, ":") != NULL) {
+			userpass = g_strsplit(userinfo, ":", 2);
+			user = remmina_exec_unescape_uri_component(userpass[0]);
+			password = remmina_exec_unescape_uri_component(userpass[1]);
 
 			temp = password != NULL ? remmina_crypt_decrypt(password) : NULL;
 			if (temp != NULL) {
@@ -333,7 +461,7 @@ static void remmina_exec_connect(const gchar *data)
 			g_free(password);
 			g_strfreev(userpass);
 		} else {
-			user = g_uri_unescape_string(userat[0], NULL);
+			user = remmina_exec_unescape_uri_component(userinfo);
 		}
 
 		// Check for domain\user for RDP connections
@@ -342,13 +470,14 @@ static void remmina_exec_connect(const gchar *data)
 			remmina_file_set_string(remminafile, "domain", domainuser[0]);
 			g_free(user);
 			user = g_strdup(domainuser[1]);
+			g_strfreev(domainuser);
 		}
 
 		remmina_file_set_string(remminafile, "username", user);
 		g_free(user);
+		g_free(userinfo);
 		g_free(server);
-		server = g_strdup(userat[1]);
-		g_strfreev(userat);
+		server = hostpart;
 	}
 
 	if (strcmp(protocol, "VNC") == 0 && strstr(server, "?") != NULL) {
@@ -362,7 +491,7 @@ static void remmina_exec_connect(const gchar *data)
 			if (strstr(*querystringpart, "=") == NULL)
 				continue;
 			querystringpartkv = g_strsplit(*querystringpart, "=", 2);
-			value = g_uri_unescape_string(querystringpartkv[1], NULL);
+			value = remmina_exec_unescape_uri_component(querystringpartkv[1]);
 			if (strcmp(querystringpartkv[0], "VncPassword") == 0) {
 				temp = value != NULL ? remmina_crypt_decrypt(value) : NULL;
 				if (temp != NULL) {
@@ -384,10 +513,12 @@ static void remmina_exec_connect(const gchar *data)
 		g_strfreev(serverquery);
 	}
 
-	// Unescape server
-	temp = g_uri_unescape_string(server, NULL);
-	g_free(server);
-	server = temp;
+	// Unescape server (except for WWW URLs where percent-encoding in paths/queries must be preserved)
+	if (strcmp(protocol, "WWW") != 0) {
+		temp = remmina_exec_unescape_uri_component(server);
+		g_free(server);
+		server = temp;
+	}
 
 	if (connection_name == NULL){
 		connection_name = g_strdup(server);
@@ -397,9 +528,7 @@ static void remmina_exec_connect(const gchar *data)
 	remmina_file_set_string(remminafile, "name", connection_name);
 	remmina_file_set_string(remminafile, "sound", "off");
 	remmina_file_set_string(remminafile, "protocol", protocol);
-	g_free(conn_name);
 	g_free(server);
-	g_free(connection_name);
 	g_strfreev(protocolserver);
 	rcw_open_from_file(remminafile);
 }
