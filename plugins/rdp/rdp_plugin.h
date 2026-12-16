@@ -378,6 +378,9 @@ struct rf_context {
 
 	gint			srcBpp;
 	GdkDisplay *		display;
+#if defined(GDK_WINDOWING_X11) && FREERDP_CHECK_VERSION(3, 11, 0)
+	guint16			x11_keycode_to_evdev[256];
+#endif
 	cairo_surface_t *	surface;
 	cairo_format_t		cairo_format;
 	gint			bpp;
