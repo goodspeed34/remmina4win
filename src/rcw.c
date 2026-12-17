@@ -195,6 +195,7 @@ typedef struct _RemminaConnectionObject {
 
 	gboolean			connected;
 	gboolean			dynres_unlocked;
+	gboolean			start_dynres_applied;
 
 	gulong				deferred_open_size_allocate_handler;
 	guint				auto_close_timeout_id;
@@ -488,18 +489,21 @@ static RemminaScaleMode get_current_allowed_scale_mode(RemminaConnectionObject *
 	plugin_has_dynres = remmina_protocol_widget_query_feature_by_type(REMMINA_PROTOCOL_WIDGET(cnnobj->proto),
 									  REMMINA_PROTOCOL_FEATURE_TYPE_DYNRESUPDATE);
 
-	is_multimon = remmina_protocol_widget_get_multimon(REMMINA_PROTOCOL_WIDGET(cnnobj->proto));
+	is_multimon = (remmina_protocol_widget_get_multimon(REMMINA_PROTOCOL_WIDGET(cnnobj->proto)) >= 1) &&
+		      remmina_protocol_widget_query_feature_by_type(REMMINA_PROTOCOL_WIDGET(cnnobj->proto),
+								    REMMINA_PROTOCOL_FEATURE_TYPE_MULTIMON);
 
 	plugin_can_scale = remmina_protocol_widget_query_feature_by_type(REMMINA_PROTOCOL_WIDGET(cnnobj->proto),
 									 REMMINA_PROTOCOL_FEATURE_TYPE_SCALE);
 
-	/* force switch scale mode when auto and unlocked */
-	if (remmina_pref.start_dynres && plugin_has_dynres && cnnobj->dynres_unlocked && scalemode == REMMINA_PROTOCOL_WIDGET_SCALE_MODE_NONE) {
+	// Apply start_dynres only once per connection when dynamic resolution becomes unlocked.
+	if (remmina_pref.start_dynres && !cnnobj->start_dynres_applied && plugin_has_dynres && cnnobj->dynres_unlocked && scalemode == REMMINA_PROTOCOL_WIDGET_SCALE_MODE_NONE) {
+		cnnobj->start_dynres_applied = TRUE;
 		rco_change_scalemode(cnnobj, TRUE, FALSE);
 		scalemode = remmina_protocol_widget_get_current_scale_mode(REMMINA_PROTOCOL_WIDGET(cnnobj->proto));
 	}
 
-	if (is_multimon && scalemode == REMMINA_PROTOCOL_WIDGET_SCALE_MODE_NONE) {
+	if (is_multimon && plugin_has_dynres && cnnobj->dynres_unlocked && scalemode == REMMINA_PROTOCOL_WIDGET_SCALE_MODE_NONE) {
 		scalemode = REMMINA_PROTOCOL_WIDGET_SCALE_MODE_DYNRES;
 	}
 
@@ -1843,6 +1847,7 @@ static void rco_change_scalemode(RemminaConnectionObject *cnnobj, gboolean bdyn,
 	else
 		scalemode = REMMINA_PROTOCOL_WIDGET_SCALE_MODE_NONE;
 
+	cnnobj->start_dynres_applied = TRUE;
 	remmina_protocol_widget_set_current_scale_mode(REMMINA_PROTOCOL_WIDGET(cnnobj->proto), scalemode);
 	remmina_file_set_int(cnnobj->remmina_file, "scale", scalemode);
 	gtk_widget_set_sensitive(GTK_WIDGET(priv->scaler_option_button), scalemode == REMMINA_PROTOCOL_WIDGET_SCALE_MODE_SCALED);
