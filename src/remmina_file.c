@@ -602,8 +602,15 @@ gchar *remmina_file_format_properties(RemminaFile *remminafile, const gchar *set
 	remmina_utils_string_replace_all(fmt_str, "%g", remmina_file_get_string(remminafile, "group"));
 
 	now = g_date_time_new_now_local();
+
+	/* Existing date format: %d */
 	date_str = g_date_time_format(now, "%FT%TZ");
 	remmina_utils_string_replace_all(fmt_str, "%d", date_str);
+	g_free(date_str);
+
+	/* Filesystem-safe date format: %D */
+	date_str = g_date_time_format(now, "%Y%m%d_%H%M%S");
+	remmina_utils_string_replace_all(fmt_str, "%D", date_str);
 	g_free(date_str);
 
 	res = g_string_free(fmt_str, FALSE);
