@@ -678,6 +678,26 @@ int timeval_diff(struct timeval *start, struct timeval *end)
 }
 
 
+/* Some pixbuf loaders produce the image only when the complete input is closed. */
+static GdkPixbuf *remmina_rdp_cliprdr_decode_image(const UINT8 *data, size_t size)
+{
+	GdkPixbufLoader *loader = gdk_pixbuf_loader_new();
+	GError *error = NULL;
+	GdkPixbuf *image = NULL;
+	gboolean written = gdk_pixbuf_loader_write(loader, data, size, &error);
+	gboolean closed = gdk_pixbuf_loader_close(loader, written ? &error : NULL);
+	if (written && closed) {
+		GdkPixbuf *decoded = gdk_pixbuf_loader_get_pixbuf(loader);
+		if (decoded)
+			image = g_object_ref(decoded);
+	}
+	if (!image)
+		g_warning("[RDP] clipboard image decode failed: %s", error ? error->message : "no decoded image");
+	g_clear_error(&error);
+	g_object_unref(loader);
+	return image;
+}
+
 static UINT remmina_rdp_cliprdr_server_format_data_response(CliprdrClientContext *context, const CLIPRDR_FORMAT_DATA_RESPONSE *formatDataResponse)
 {
 	TRACE_CALL(__func__);
@@ -856,11 +876,7 @@ static UINT remmina_rdp_cliprdr_server_format_data_response(CliprdrClientContext
 		case CB_FORMAT_PNG:
 		case CB_FORMAT_JPEG:
 		{
-			GdkPixbufLoader *loader = gdk_pixbuf_loader_new();
-			gdk_pixbuf_loader_write(loader, data, size, NULL);
-			output = g_object_ref(gdk_pixbuf_loader_get_pixbuf(loader));
-			gdk_pixbuf_loader_close(loader, NULL);
-			g_object_unref(loader);
+			output = remmina_rdp_cliprdr_decode_image(data, size);
 			break;
 		}
 		default:
