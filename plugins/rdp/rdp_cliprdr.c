@@ -1294,6 +1294,8 @@ CLIPRDR_FORMAT_LIST *remmina_rdp_cliprdr_get_client_format_list(RemminaProtocolW
 	GdkAtom *targets;
 	gboolean result = 0;
 	gboolean has_local_files = FALSE;
+	gboolean has_local_image = FALSE;
+	gboolean has_local_bitmap = FALSE;
 	gint loccount, srvcount;
 	gint formatId, i;
 	CLIPRDR_FORMAT *formats;
@@ -1322,11 +1324,15 @@ CLIPRDR_FORMAT_LIST *remmina_rdp_cliprdr_get_client_format_list(RemminaProtocolW
 	}
 	REMMINA_PLUGIN_DEBUG("gp=%p sending to server the following local clipboard content formats", gp);
 	if (result && loccount > 0) {
-		formats = (CLIPRDR_FORMAT *)malloc((loccount + 1) * sizeof(CLIPRDR_FORMAT));
+		formats = (CLIPRDR_FORMAT *)malloc((loccount + 2) * sizeof(CLIPRDR_FORMAT));
 		srvcount = 0;
 		for (i = 0; i < loccount; i++) {
 			formatId = remmina_rdp_cliprdr_get_format_from_gdkatom(targets[i]);
 			if (formatId != 0) {
+				if (formatId == CF_DIB || formatId == CF_DIBV5)
+					has_local_bitmap = TRUE;
+				else if (formatId == CB_FORMAT_PNG || formatId == CB_FORMAT_JPEG)
+					has_local_image = TRUE;
 				gchar *name = gdk_atom_name(targets[i]);
 				REMMINA_PLUGIN_DEBUG("     local clipboard format %s will be sent to remote as %d", name, formatId);
 				g_free(name);
@@ -1340,6 +1346,17 @@ CLIPRDR_FORMAT_LIST *remmina_rdp_cliprdr_get_client_format_list(RemminaProtocolW
 					formats[srvcount].formatName = NULL;
 				srvcount++;
 			}
+		}
+		/* Windows applications paste images via CF_DIB. Sources that only
+		 * provide image/png or image/jpeg (e.g. the GNOME screenshot tool)
+		 * would otherwise be announced with a registered format that Windows
+		 * applications do not request. get_clipboard_data() converts the
+		 * pixbuf to BMP and strips the 14 byte file header on request. */
+		if (has_local_image && !has_local_bitmap) {
+			REMMINA_PLUGIN_DEBUG("gp=%p: local clipboard has no image/bmp target, also announcing CF_DIB", gp);
+			formats[srvcount].formatId = CF_DIB;
+			formats[srvcount].formatName = NULL;
+			srvcount++;
 		}
 		if (has_local_files) {
 #if FREERDP_VERSION_MAJOR >= 3
@@ -1495,12 +1512,34 @@ void remmina_rdp_cliprdr_get_clipboard_data(RemminaProtocolWidget *gp, RemminaPl
 			{
 				gchar *data;
 				gsize buffersize;
-				if (gdk_pixbuf_save_to_buffer(image, &data, &buffersize, "bmp", NULL, NULL) == FALSE){
+				GdkPixbuf *dib_image = image;
+				GdkPixbuf *rgb_image = NULL;
+
+				/* Some Windows applications do not accept 32 bit
+				 * BITMAPV4/BI_BITFIELDS DIBs. Send a plain 24 bit BI_RGB
+				 * DIB instead, which is also smaller for RGBA screenshots. */
+				if (gdk_pixbuf_get_has_alpha(image)) {
+					gint width = gdk_pixbuf_get_width(image);
+					gint height = gdk_pixbuf_get_height(image);
+					rgb_image = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, width, height);
+					if (rgb_image) {
+						gdk_pixbuf_fill(rgb_image, 0xFFFFFFFF);
+						gdk_pixbuf_composite(image, rgb_image, 0, 0, width, height,
+								     0, 0, 1.0, 1.0, GDK_INTERP_NEAREST, 255);
+						dib_image = rgb_image;
+					}
+				}
+				if (gdk_pixbuf_save_to_buffer(dib_image, &data, &buffersize, "bmp", NULL, NULL) == FALSE){
+					if (rgb_image)
+						g_object_unref(rgb_image);
 					break;
 				}
 				size = buffersize - 14;
 				outbuf = (UINT8 *)malloc(size);
 				memcpy(outbuf, data + 14, size);
+				g_free(data);
+				if (rgb_image)
+					g_object_unref(rgb_image);
 				g_object_unref(image);
 				break;
 			}
