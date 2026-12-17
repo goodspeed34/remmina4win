@@ -43,6 +43,7 @@
 #include "rdp_settings.h"
 #include <gdk/gdkkeysyms.h>
 #ifdef GDK_WINDOWING_X11
+#include <X11/XKBlib.h>
 #include <cairo/cairo-xlib.h>
 #else
 #include <cairo/cairo.h>
@@ -940,6 +941,122 @@ static void remmina_rdp_event_init_keymap(rfContext *rfi, const gchar *strmap)
 	}
 }
 
+#if defined(GDK_WINDOWING_X11) && FREERDP_CHECK_VERSION(3, 11, 0)
+static void remmina_rdp_event_init_x11_keycode_map(rfContext *rfi)
+{
+	// WinPR's WINPR_KEYCODE_TYPE_XKB expects evdev-based XKB keycodes (evdev + 8).
+	// X11 servers using non-evdev rules assign different keycodes to
+	// extended navigation, numpad, and modifier keys. Query the server's
+	// XKB key names and remap them to the corresponding evdev XKB keycodes.
+	static const struct {
+		const char *xkb_name;
+		guint16 evdev_keycode;
+	} xkb_name_to_evdev[] = {
+		{ "LVL3", 92  },
+		{ "AB11", 97  },
+		{ "HKTG", 101 },
+		{ "KPEN", 104 },
+		{ "RCTL", 105 },
+		{ "KPDV", 106 },
+		{ "PRSC", 107 },
+		{ "RALT", 108 },
+		{ "HOME", 110 },
+		{ "UP",   111 },
+		{ "PGUP", 112 },
+		{ "LEFT", 113 },
+		{ "RGHT", 114 },
+		{ "END",  115 },
+		{ "DOWN", 116 },
+		{ "PGDN", 117 },
+		{ "INS",  118 },
+		{ "DELE", 119 },
+		{ "KPEQ", 125 },
+		{ "PAUS", 127 },
+		{ "HNGL", 130 },
+		{ "HJCV", 131 },
+		{ "AE13", 132 },
+		{ "LWIN", 133 },
+		{ "RWIN", 134 },
+		{ "COMP", 135 },
+		{ "MENU", 135 },
+		{ "FK13", 191 },
+		{ "FK14", 192 },
+		{ "FK15", 193 },
+		{ "FK16", 194 },
+		{ "FK17", 195 },
+		{ "LVL5", 203 },
+		{ "ALT",  204 },
+		{ "META", 205 },
+		{ "SUPR", 206 },
+		{ "HYPR", 207 },
+	};
+
+	for (guint i = 0; i < G_N_ELEMENTS(rfi->x11_keycode_to_evdev); i++) {
+		rfi->x11_keycode_to_evdev[i] = (guint16)i;
+	}
+
+	if (!rfi->display || !GDK_IS_X11_DISPLAY(rfi->display)) {
+		return;
+	}
+
+	Display *x11_display = GDK_DISPLAY_XDISPLAY(rfi->display);
+	if (!x11_display) {
+		return;
+	}
+
+	gdk_x11_display_error_trap_push(rfi->display);
+	XkbDescPtr xkb = XkbGetMap(x11_display, 0, XkbUseCoreKbd);
+	if (!xkb) {
+		gdk_x11_display_error_trap_pop_ignored(rfi->display);
+		return;
+	}
+
+	if (XkbGetNames(x11_display, XkbKeyNamesMask, xkb) == Success && xkb->names && xkb->names->keys) {
+		for (int kc = xkb->min_key_code; kc <= xkb->max_key_code && kc < (int)G_N_ELEMENTS(rfi->x11_keycode_to_evdev); kc++) {
+			char name[XkbKeyNameLength + 1];
+			memcpy(name, xkb->names->keys[kc].name, XkbKeyNameLength);
+			name[XkbKeyNameLength] = '\0';
+
+			if (name[0] == '\0') {
+				continue;
+			}
+
+			for (gsize j = 0; j < G_N_ELEMENTS(xkb_name_to_evdev); j++) {
+				if (strcmp(name, xkb_name_to_evdev[j].xkb_name) == 0) {
+					rfi->x11_keycode_to_evdev[kc] = xkb_name_to_evdev[j].evdev_keycode;
+					break;
+				}
+			}
+		}
+	}
+
+	XkbFreeKeyboard(xkb, 0, TRUE);
+	gdk_x11_display_error_trap_pop_ignored(rfi->display);
+}
+#endif
+
+static DWORD remmina_rdp_event_keycode_to_scancode(rfContext *rfi, guint16 hardware_keycode)
+{
+#if FREERDP_CHECK_VERSION(3, 11, 0)
+	guint32 keyboard_type = freerdp_settings_get_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardType);
+	if (keyboard_type == 0) {
+		keyboard_type = WINPR_KBD_TYPE_IBM_ENHANCED;
+	}
+#ifdef GDK_WINDOWING_X11
+	if (hardware_keycode < G_N_ELEMENTS(rfi->x11_keycode_to_evdev)) {
+		hardware_keycode = rfi->x11_keycode_to_evdev[hardware_keycode];
+	}
+	DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
+#else
+	DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
+#endif
+	const DWORD sc = GetVirtualScanCodeFromVirtualKeyCode(vc, keyboard_type);
+	return freerdp_keyboard_remap_key(rfi->remap_table, sc);
+#else
+	return freerdp_keyboard_get_rdp_scancode_from_x11_keycode(hardware_keycode);
+#endif
+}
+
 static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
@@ -1009,21 +1126,7 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 					}
 				}
 			}
-#if FREERDP_CHECK_VERSION(3, 11, 0)			
-			guint32 keyboard_type = freerdp_settings_get_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardType);
-			if (keyboard_type == 0){
-				keyboard_type = WINPR_KBD_TYPE_IBM_ENHANCED;
-			}
-#ifdef GDK_WINDOWING_X11
-			DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
-#else
-			DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
-#endif
-			const DWORD sc = GetVirtualScanCodeFromVirtualKeyCode(vc, keyboard_type); 
-			scancode = freerdp_keyboard_remap_key(rfi->remap_table, sc);
-#else
-			scancode = freerdp_keyboard_get_rdp_scancode_from_x11_keycode(hardware_keycode);
-#endif
+			scancode = remmina_rdp_event_keycode_to_scancode(rfi, hardware_keycode);
 			if (scancode) {
 				rdp_event.key_event.key_code = scancode & 0xFF;
 				rdp_event.key_event.extended = scancode & 0x100;
@@ -1047,22 +1150,7 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 			    unicode_keyval == 0 ||                                                      // Impossible to translate
 			    (event->state & (GDK_MOD1_MASK | GDK_CONTROL_MASK | GDK_SUPER_MASK)) != 0   // A modifier not recognized by gdk_keyval_to_unicode()
 			    ) {
-#if FREERDP_CHECK_VERSION(3, 11, 0)
-
-				guint32 keyboard_type = freerdp_settings_get_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardType);
-				if (keyboard_type == 0){
-					keyboard_type = WINPR_KBD_TYPE_IBM_ENHANCED;
-				}
-#ifdef GDK_WINDOWING_X11
-				DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
-#else
-				DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
-#endif
-				const DWORD sc = GetVirtualScanCodeFromVirtualKeyCode(vc, keyboard_type); 
-				DWORD scancode = freerdp_keyboard_remap_key(rfi->remap_table, sc);
-#else
-				scancode = freerdp_keyboard_get_rdp_scancode_from_x11_keycode(event->hardware_keycode);
-#endif
+				scancode = remmina_rdp_event_keycode_to_scancode(rfi, hardware_keycode);
 				rdp_event.key_event.key_code = scancode & 0xFF;
 				rdp_event.key_event.extended = scancode & 0x100;
 				rdp_event.key_event.extended1 = FALSE;
@@ -1241,6 +1329,9 @@ void remmina_rdp_event_init(RemminaProtocolWidget *gp)
 	rfi->object_table = g_hash_table_new_full(NULL, NULL, NULL, g_free);
 
 	rfi->display = gdk_display_get_default();
+#if defined(GDK_WINDOWING_X11) && FREERDP_CHECK_VERSION(3, 11, 0)
+	remmina_rdp_event_init_x11_keycode_map(rfi);
+#endif
 
 #if GTK_CHECK_VERSION(3, 22, 0)
 	GdkVisual *visual = gdk_screen_get_system_visual(
