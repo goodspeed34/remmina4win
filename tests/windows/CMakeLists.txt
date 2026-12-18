@@ -1,0 +1,5 @@
+add_executable(wincred_smoke wincred_smoke.c)
+target_link_libraries(wincred_smoke ${GTK_LIBRARIES})
+add_dependencies(wincred_smoke remmina-plugin-wincred)
+add_test(NAME windows_credentials COMMAND wincred_smoke $<TARGET_FILE:remmina-plugin-wincred>)
+set_tests_properties(windows_credentials PROPERTIES SKIP_RETURN_CODE 77)

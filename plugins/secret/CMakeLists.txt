@@ -48,3 +48,11 @@ if(LIBSECRET_FOUND)
 
     install(TARGETS remmina-plugin-secret DESTINATION ${REMMINA_PLUGINDIR})
 endif()
+
+if(WIN32)
+    add_library(remmina-plugin-wincred MODULE src/wincred_plugin.c)
+    set_target_properties(remmina-plugin-wincred PROPERTIES PREFIX "" NO_SONAME 1)
+    target_include_directories(remmina-plugin-wincred SYSTEM PRIVATE ${GTK3_INCLUDE_DIRS})
+    target_link_libraries(remmina-plugin-wincred ${GTK_LIBRARIES} ${Intl_LIBRARIES} advapi32)
+    install(TARGETS remmina-plugin-wincred DESTINATION ${REMMINA_PLUGINDIR})
+endif()

@@ -75,6 +75,7 @@ if(WIN32)
   option(WITH_MANPAGES "Build with MANPAGES" OFF)
   option(WITH_ICON_CACHE "Generate the icon cache during install target" OFF)
   option(WITH_UPDATE_DESKTOP_DB "Generate desktop files MIME types cache database" OFF)
+  option(WITH_WINDOWS_TESTS "Build Windows port smoke tests" OFF)
 endif()
 
 # ---------------------------------------------------------------------
@@ -642,4 +643,9 @@ endif()
 
 if(WITH_TRANSLATIONS)
   add_subdirectory(po)
+endif()
+
+if(WIN32 AND WITH_WINDOWS_TESTS)
+  enable_testing()
+  add_subdirectory(tests/windows)
 endif()
