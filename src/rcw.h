@@ -70,9 +70,9 @@ typedef struct _MultimonWindowPriv {
 
 	int monitor;
 	GdkRectangle geometry;
-	gint scale;
 	gboolean iconified;
 	int physicalHeight, physicalWidth;
+	double physicalScalePc;
 	int isPrimary;
 } MultimonWindowPriv;
 
@@ -117,10 +117,12 @@ void rcw_split_connection(RemminaProtocolWidget *gp, GtkOrientation orientation)
 void rcw_split_connection_full(RemminaProtocolWidget *gp, GtkOrientation orientation, gpointer user_data);
 
 gint multimon_get_monitor_count(RemminaProtocolWidget *cnnwin);
-gboolean multimon_get_monitor_info(RemminaProtocolWidget *cnnwin, gint index, gboolean*is_primary, gint*x, gint*y, gint*width, gint*height, gint*phys_width_mm, gint* phys_height_mm);
+gboolean multimon_get_monitor_info(RemminaProtocolWidget *cnnwin, gint index, gboolean*is_primary, gint*x, gint*y, gint*width, gint*height, gint*phys_width_mm, gint* phys_height_mm, double* phys_scale_pc);
 void multimon_set_monitor_drawing_area(RemminaProtocolWidget *proto, gint index, GtkWidget*drawing_area);
 int multimon_get_main_monitor_index(RemminaProtocolWidget *proto);
 GtkWidget* multimon_get_monitor_drawing_area(RemminaProtocolWidget *proto, gint index);
+double remmina_protocol_widget_get_widget_scale(RemminaProtocolWidget *gp);
+double remmina_get_monitor_phys_scale(GdkMonitor *monitor);
 
 #define MESSAGE_PANEL_SPINNER 0x00000001
 #define MESSAGE_PANEL_OKBUTTON 0x00000002

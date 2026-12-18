@@ -308,17 +308,20 @@ static void remmina_rdp_event_scale_area(RemminaProtocolWidget *gp, gint *x, gin
 	*h = sh;
 }
 
-/* Always pad: GTK3's integer-only scale factor can't detect fractional HiDPI scales (#3556). */
-static void remmina_rdp_event_pad_redraw_area(RemminaProtocolWidget *gp, gint *x, gint *y, gint *w, gint *h)
+/* Remote pixels -> widget pixels, rounded outwards plus a margin for cairo's filter footprint.
+ * Always pad: GTK3's integer-only scale factor can't detect fractional HiDPI scales (#3556). */
+static void remmina_rdp_event_unscale_area(gint *x, gint *y, gint *w, gint *h, double s)
 {
-	TRACE_CALL(__func__);
-	rfContext *rfi = GET_PLUGIN_DATA(gp);
-	rdpGdi *gdi = ((rdpContext *)rfi)->gdi;
+	const gint margin = 2;
+	gint x0 = (gint)(*x / s) - margin;
+	gint y0 = (gint)(*y / s) - margin;
+	gint x1 = (gint)((*x + *w) / s) + 1 + margin;
+	gint y1 = (gint)((*y + *h) / s) + 1 + margin;
 
-	*x = MAX(0, *x - 1);
-	*y = MAX(0, *y - 1);
-	*w = MIN(gdi->width - *x, *w + 2);
-	*h = MIN(gdi->height - *y, *h + 2);
+	*x = MAX(0, x0);
+	*y = MAX(0, y0);
+	*w = MAX(0, x1 - *x);
+	*h = MAX(0, y1 - *y);
 }
 
 void remmina_rdp_event_update_regions(RemminaProtocolWidget *gp, RemminaPluginRdpUiObject *ui)
@@ -326,6 +329,7 @@ void remmina_rdp_event_update_regions(RemminaProtocolWidget *gp, RemminaPluginRd
 	TRACE_CALL(__func__);
 	rfContext *rfi = GET_PLUGIN_DATA(gp);
 	gint x, y, w, h, i;
+	double s = rfi->main_monitor_phys_scale;
 
 	for (i = 0; i < ui->reg.ninvalid; i++) {
 		x = ui->reg.ureg[i].x;
@@ -335,11 +339,11 @@ void remmina_rdp_event_update_regions(RemminaProtocolWidget *gp, RemminaPluginRd
 
 		if (rfi->scale == REMMINA_PROTOCOL_WIDGET_SCALE_MODE_SCALED)
 			remmina_rdp_event_scale_area(gp, &x, &y, &w, &h);
-		else
-			remmina_rdp_event_pad_redraw_area(gp, &x, &y, &w, &h);
 
 		gint n_monitors = remmina_plugin_service->plugin_multimon_monitor_count(gp);
 		if (n_monitors == 0) {
+			if (rfi->scale != REMMINA_PROTOCOL_WIDGET_SCALE_MODE_SCALED)
+				remmina_rdp_event_unscale_area(&x, &y, &w, &h, s);
 			gtk_widget_queue_draw_area(rfi->drawing_area, x, y, w, h);
 		} else {
 			for (gint i = 0 ; i < n_monitors ; i++) {
@@ -348,13 +352,14 @@ void remmina_rdp_event_update_regions(RemminaProtocolWidget *gp, RemminaPluginRd
 					monitor_drawing_area = rfi->drawing_area;
 
 				gint org_x, org_y, mon_w, mon_h;
-				remmina_plugin_service->plugin_multimon_monitor_info(gp, i, NULL, &org_x, &org_y, &mon_w, &mon_h, NULL, NULL);
+				double device_scale_factor;
+				remmina_plugin_service->plugin_multimon_monitor_info(gp, i, NULL, &org_x, &org_y, &mon_w, &mon_h, NULL, NULL, &device_scale_factor);
 
 				GdkRectangle dest_draw = {x-org_x+rfi->orig_shift_x, y-org_y+rfi->orig_shift_y, w, h };
 				GdkRectangle dest_mon_position = {0, 0, mon_w, mon_h };
-
 				if (gdk_rectangle_intersect(&dest_draw, &dest_mon_position, NULL)) {
-					gtk_widget_queue_draw_area(monitor_drawing_area, dest_draw.x, dest_draw.y, w, h);
+					remmina_rdp_event_unscale_area(&dest_draw.x, &dest_draw.y, &dest_draw.width, &dest_draw.height, device_scale_factor);
+					gtk_widget_queue_draw_area(monitor_drawing_area, dest_draw.x, dest_draw.y, dest_draw.width, dest_draw.height);
 				}
 			}
 		}
@@ -424,9 +429,12 @@ static gboolean remmina_rdp_event_on_draw_other_monitors(GtkWidget *widget, cair
 		return FALSE;
 	}
 	gint x, y, width, height;
-	remmina_plugin_service->plugin_multimon_monitor_info(gp, monitor, NULL, &x, &y, &width, &height, NULL, NULL);
+	double phys_scale;
+	remmina_plugin_service->plugin_multimon_monitor_info(gp, monitor, NULL, &x, &y, &width, &height, NULL, NULL, &phys_scale);
 
 	cairo_surface_flush(rfi->surface);
+	if (phys_scale != 1.0)
+		cairo_scale(context, 1/phys_scale, 1/phys_scale);
 	cairo_translate(context, -x+rfi->orig_shift_x, -y+rfi->orig_shift_y);
 	cairo_set_source_surface(context, rfi->surface, 0, 0);
 	cairo_surface_mark_dirty(rfi->surface);
@@ -477,7 +485,7 @@ static gboolean remmina_rdp_event_on_draw(GtkWidget *widget, cairo_t *context, R
 			cairo_scale(context, rfi->scale_x, rfi->scale_y);
 
 		cairo_surface_flush(rfi->surface);
-
+		cairo_scale(context, 1/rfi->main_monitor_phys_scale, 1/rfi->main_monitor_phys_scale);
 		cairo_translate(context, -rfi->main_x+rfi->orig_shift_x, -rfi->main_y+rfi->orig_shift_y);
 		cairo_set_source_surface(context, rfi->surface, 0, 0);
 		cairo_surface_mark_dirty(rfi->surface);
@@ -561,17 +569,24 @@ static gboolean remmina_rdp_event_delayed_monitor_layout(RemminaProtocolWidget *
 					else
 						rdp_event.monitor_layout.desktopOrientation = rdp_event.monitor_layout.desktopOrientation;
 					REMMINA_PLUGIN_DEBUG("EVNT MON LAYOUT - desktopOrientation: %i", rdp_event.monitor_layout.desktopOrientation);
-					rdp_event.monitor_layout.desktopScaleFactor = desktopScaleFactor;
-					REMMINA_PLUGIN_DEBUG("EVNT MON LAYOUT - ScaleFactorflag: %i", rdp_event.monitor_layout.desktopScaleFactor);
-					rdp_event.monitor_layout.deviceScaleFactor = deviceScaleFactor;
+					rdp_event.monitor_layout.desktopScaleFactor = current->attributes.desktopScaleFactor;
+					REMMINA_PLUGIN_DEBUG("EVNT MON LAYOUT - desktopScaleFactor: %i", rdp_event.monitor_layout.desktopScaleFactor);
+					rdp_event.monitor_layout.deviceScaleFactor = current->attributes.deviceScaleFactor;
+					REMMINA_PLUGIN_DEBUG("EVNT MON LAYOUT - deviceScaleFactor: %i", rdp_event.monitor_layout.deviceScaleFactor);
+					break;	// rdp_event stores only one monitor all info will be taken from FreeRDP_MonitorDefArray in real rdp send (see rf_process_event_queue/REMMINA_RDP_EVENT_TYPE_SEND_MONITOR_LAYOUT)
 				}
 				remmina_rdp_event_event_push(gp, &rdp_event);
 			} else {
-				rdp_event.monitor_layout.width = gpwidth;
-				rdp_event.monitor_layout.height = gpheight;
+				remmina_rdp_update_phys_scale(gp);
+				rdp_event.monitor_layout.width = gpwidth * rfi->main_monitor_phys_scale;
+				rdp_event.monitor_layout.height = gpheight * rfi->main_monitor_phys_scale;
 				rdp_event.monitor_layout.desktopOrientation = desktopOrientation;
-				rdp_event.monitor_layout.desktopScaleFactor = desktopScaleFactor;
-				rdp_event.monitor_layout.deviceScaleFactor = deviceScaleFactor;
+				rdp_event.monitor_layout.desktopScaleFactor = (rfi->main_monitor_phys_scale * 100 + 0.5);
+				rdp_event.monitor_layout.deviceScaleFactor = 100;
+				REMMINA_PLUGIN_DEBUG("EVNT MON LAYOUT - width: %i", rdp_event.monitor_layout.width);
+				REMMINA_PLUGIN_DEBUG("EVNT MON LAYOUT - height: %i", rdp_event.monitor_layout.height);
+				REMMINA_PLUGIN_DEBUG("EVNT MON LAYOUT - desktopScaleFactor: %i", rdp_event.monitor_layout.desktopScaleFactor);
+				REMMINA_PLUGIN_DEBUG("EVNT MON LAYOUT - deviceScaleFactor: %i", rdp_event.monitor_layout.deviceScaleFactor);
 				remmina_rdp_event_event_push(gp, &rdp_event);
 			}
 		}
@@ -628,12 +643,15 @@ static void remmina_rdp_event_translate_pos(RemminaProtocolWidget *gp, GtkWidget
 
 	gint delta_x = rfi->main_x;
 	gint delta_y = rfi->main_y;
+	double phys_scale = rfi->main_monitor_phys_scale;
 
 	gint n_monitors = remmina_plugin_service->plugin_multimon_monitor_count(gp);
 	for (gint i = 0 ; i < n_monitors ; i++) {
 		GtkWidget*other_monitor_drawing_area = remmina_plugin_service->plugin_multimon_monitor_drawing_area(gp, i);
 		if (other_monitor_drawing_area == w) {
-			remmina_plugin_service->plugin_multimon_monitor_info(gp, i, NULL, &delta_x, &delta_y, NULL, NULL, NULL, NULL);
+			double monitor_scale;
+			remmina_plugin_service->plugin_multimon_monitor_info(gp, i, NULL, &delta_x, &delta_y, NULL, NULL, NULL, NULL, &monitor_scale);
+			phys_scale = monitor_scale;
 		}
 	}
 	if (rfi->motion_drawing_area != w) {
@@ -645,8 +663,8 @@ static void remmina_rdp_event_translate_pos(RemminaProtocolWidget *gp, GtkWidget
 		*ox = (UINT16)(ix * remmina_plugin_service->protocol_plugin_get_width(gp) / rfi->scale_width) + delta_x - rfi->orig_shift_x;
 		*oy = (UINT16)(iy * remmina_plugin_service->protocol_plugin_get_height(gp) / rfi->scale_height) + delta_y - rfi->orig_shift_y;
 	} else {
-		*ox = (UINT16)ix + delta_x - rfi->orig_shift_x;
-		*oy = (UINT16)iy + delta_y - rfi->orig_shift_y;
+		*ox = (UINT16)(ix*phys_scale + delta_x - rfi->orig_shift_x);
+		*oy = (UINT16)(iy*phys_scale + delta_y - rfi->orig_shift_y);
 	}
 }
 
@@ -1288,8 +1306,8 @@ void remmina_events_multimonitor(RemminaProtocolWidget* gp)
 			gtk_widget_show(other_monitor_drawing_area);
 			remmina_rdp_event_apply_cursor(rfi, other_monitor_drawing_area);
 		} else {
-			// this monitor is for main, so get it's origin
-			remmina_plugin_service->plugin_multimon_monitor_info(gp, i, NULL, &rfi->main_x, &rfi->main_y, NULL, NULL, NULL, NULL);
+			// this monitor is for main, so get it's origin and scale
+			remmina_plugin_service->plugin_multimon_monitor_info(gp, i, NULL, &rfi->main_x, &rfi->main_y, NULL, NULL, NULL, NULL, &rfi->main_monitor_phys_scale);
 		}
 	}
 }
@@ -1446,6 +1464,7 @@ static void remmina_rdp_event_connected(RemminaProtocolWidget *gp, RemminaPlugin
 	remmina_rdp_event_apply_cursor(rfi, rfi->drawing_area);
 
 	remmina_rdp_event_create_cairo_surface(rfi);
+	REMMINA_PLUGIN_DEBUG("CONNECTED %dx%d", gdi->width, gdi->height);
 	gtk_widget_queue_draw_area(rfi->drawing_area, 0, 0, gdi->width, gdi->height);
 
 	remmina_rdp_event_update_scale(gp);

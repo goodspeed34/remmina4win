@@ -443,6 +443,7 @@ if(wayland-client_FOUND)
       ${GMODULE_LIBRARY}
       ${wayland-client_LIBRARIES})
   include_directories(SYSTEM ${wayland-client_INCLUDE_DIRS})
+  add_definitions(-DHAVE_WAYLAND_CLIENT)
   message(STATUS "Wayland library found.")
 else()
   set(GTK_LIBRARIES

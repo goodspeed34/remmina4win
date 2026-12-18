@@ -1199,17 +1199,6 @@ void rco_get_monitor_geometry(RemminaConnectionObject *cnnobj, GdkRectangle *sz)
 
 #if GTK_CHECK_VERSION(3, 22, 0)
 	gdk_monitor_get_workarea(monitor, &monitor_geometry);
-	/* Under Wayland, GTK 3.22, all values returned by gdk_monitor_get_geometry()
-	 * and gdk_monitor_get_workarea() seem to have been divided by the
-	 * gdk scale factor, so we need to adjust the returned rect
-	 * undoing the division */
-#ifdef GDK_WINDOWING_WAYLAND
-	if (GDK_IS_WAYLAND_DISPLAY(display)) {
-		int monitor_scale_factor = gdk_monitor_get_scale_factor(monitor);
-		monitor_geometry.width *= monitor_scale_factor;
-		monitor_geometry.height *= monitor_scale_factor;
-	}
-#endif
 #elif gdk_screen_get_monitor_workarea
 	gdk_screen_get_monitor_workarea(screen, monitor, &monitor_geometry);
 #else
@@ -5859,42 +5848,79 @@ static void multimon_window_init(MultimonWindow *fswin) {
 	g_signal_connect(G_OBJECT(fswin), "map-event", G_CALLBACK(rcw_map_event_fullscreen_monitor), 0);
 }
 
-static void rcw_normalize_monitors(RemminaConnectionWindowPriv*priv, int multimon_main_monitor) {
-	// calculation to support translate monitors to 0,0. TODO: same thing for gaps between monitors?
-	gboolean hasPrimary = FALSE;
-	gint min_x = INT_MAX, min_y = INT_MAX;
-	gint mostleft_monitor_y = 0, mosttop_monitor_x = 0;
-	gint origin_shift_x = 0;
-	gint origin_shift_y = 0;
-	for (gint i = 0; i < priv->multimon_areas->len; ++i) {
-		MultimonWindow* monwin = RCW_MULTIMON(g_ptr_array_index(priv->multimon_areas, i));		
-		if (monwin->priv->isPrimary)
-			hasPrimary = TRUE;
-		if (monwin->priv->geometry.x < min_x) {
-			min_x = monwin->priv->geometry.x;
-			mostleft_monitor_y = monwin->priv->geometry.y;
-		}
-		if (monwin->priv->geometry.y < min_y) {
-			min_y = monwin->priv->geometry.y;
-			mosttop_monitor_x = monwin->priv->geometry.x;
-		}
-	}
+static int mon_left_to_right(const MultimonWindow**pmon1, const MultimonWindow**pmon2)
+{
+	const MultimonWindow*mon1 = *pmon1;
+	const MultimonWindow*mon2 = *pmon2;
+	if (mon1->priv->geometry.x < mon2->priv->geometry.x)
+		return -1;
+	if (mon1->priv->geometry.x > mon2->priv->geometry.x)
+		return 1;
+	if (mon1->priv->geometry.y < mon2->priv->geometry.y)
+		return -1;
+	if (mon1->priv->geometry.y > mon2->priv->geometry.y)
+		return 1;
+	return 0;	// should not be possible
+}
 
-	if (abs(mostleft_monitor_y-min_x)<abs(mosttop_monitor_x-min_y)) {
-		origin_shift_x = min_x;
-		origin_shift_y = mostleft_monitor_y;
-	} else {
-		origin_shift_x = mosttop_monitor_x;
-		origin_shift_y = min_y;
-	}
+static int mon_top_to_bottom(const MultimonWindow**pmon1, const MultimonWindow**pmon2)
+{
+	const MultimonWindow*mon1 = *pmon1;
+	const MultimonWindow*mon2 = *pmon2;
+	if (mon1->priv->geometry.y < mon2->priv->geometry.y)
+		return -1;
+	if (mon1->priv->geometry.y > mon2->priv->geometry.y)
+		return 1;
+	if (mon1->priv->geometry.x < mon2->priv->geometry.x)
+		return -1;
+	if (mon1->priv->geometry.x > mon2->priv->geometry.x)
+		return 1;
+	return 0;	// should not be possible
+}
+
+static void rcw_normalize_monitors(RemminaConnectionWindowPriv*priv, int multimon_main_monitor) {
+	// translates monitors to 0,0, closes gaps and converts sizes to physical pixels
+	gboolean hasPrimary = FALSE;
 	for (gint i = 0; i < priv->multimon_areas->len; ++i) {
-		MultimonWindow* monwin = RCW_MULTIMON(g_ptr_array_index(priv->multimon_areas, i));		
+		if (RCW_MULTIMON(g_ptr_array_index(priv->multimon_areas, i))->priv->isPrimary)
+			hasPrimary = TRUE;
+	}
+	// done before sorting, so the index still matches the original (master) behaviour
+	for (gint i = 0; i < priv->multimon_areas->len; ++i) {
+		MultimonWindow* monwin = RCW_MULTIMON(g_ptr_array_index(priv->multimon_areas, i));
 		if (!hasPrimary && multimon_main_monitor == i) {
 			monwin->priv->isPrimary = TRUE;
 		}
-		monwin->priv->geometry.x -= origin_shift_x;
-		monwin->priv->geometry.y -= origin_shift_y;
 	}
+
+	g_ptr_array_sort(priv->multimon_areas, (GCompareFunc)mon_top_to_bottom); 
+	gint prev_y = 0;
+	gint prev_height = 0;
+	for (gint i = 0; i < priv->multimon_areas->len; ++i) {
+		MultimonWindow* monwin = RCW_MULTIMON(g_ptr_array_index(priv->multimon_areas, i));
+		if (abs(monwin->priv->geometry.y-prev_y) > prev_height/4) {
+			monwin->priv->geometry.y = prev_y + prev_height;			
+		}
+		prev_y = monwin->priv->geometry.y;
+
+		monwin->priv->geometry.height = (gint)(monwin->priv->geometry.height * monwin->priv->physicalScalePc / 2 + 0.5) * 2;
+		prev_height = monwin->priv->geometry.height;
+	}
+
+	g_ptr_array_sort(priv->multimon_areas, (GCompareFunc)mon_left_to_right); 
+	gint prev_x = 0;
+	gint prev_width = 0;
+	for (gint i = 0; i < priv->multimon_areas->len; ++i) {
+		MultimonWindow* monwin = RCW_MULTIMON(g_ptr_array_index(priv->multimon_areas, i));		
+		if (abs(monwin->priv->geometry.x-prev_x) > prev_width/4) {
+			monwin->priv->geometry.x = prev_x + prev_width;
+		}
+		prev_x = monwin->priv->geometry.x;
+
+		monwin->priv->geometry.width = (gint)(monwin->priv->geometry.width * monwin->priv->physicalScalePc / 2 + 0.5) * 2;
+		prev_width = monwin->priv->geometry.width;
+	}
+
 	priv->multi_mon = priv->multimon_areas->len > 1;
 }
 
@@ -5962,13 +5988,20 @@ static gint rcw_probe_monitors(RemminaConnectionObject *cnnobj, const gchar*moni
 		g_signal_connect(GTK_WINDOW(fullscreenWindow), "enter-notify-event", G_CALLBACK(rcw_other_fs_enter), cnnobj);
 		g_signal_connect(GTK_WINDOW(fullscreenWindow), "leave-notify-event", G_CALLBACK(rcw_other_fs_leave), cnnobj);
 
-		wpriv->scale = gdk_monitor_get_scale_factor(monitor);
 		gdk_monitor_get_geometry(monitor, &wpriv->geometry);
 		wpriv->physicalHeight = gdk_monitor_get_height_mm(monitor);
 		wpriv->physicalWidth = gdk_monitor_get_width_mm(monitor);
 		wpriv->isPrimary = gdk_monitor_is_primary(monitor);
+		if (remmina_file_get_int(cnnobj->remmina_file, "hidpi-scaling", 0) == 1) {
+			wpriv->physicalScalePc = remmina_get_monitor_phys_scale(monitor);
+		} else {
+			wpriv->physicalScalePc = 1;
+		}
 
-		if (monitorids == NULL && gdk_rectangle_equal(&primary_monitor_geometry, &wpriv->geometry)) {
+		GdkRectangle c = wpriv->geometry;
+		c.height = (int)(c.height * wpriv->physicalScalePc / 2 + 0.5) * 2;
+		c.width = (int)(c.width * wpriv->physicalScalePc / 2 + 0.5) * 2;
+		if (gdk_rectangle_equal(&primary_monitor_geometry, &c)) {
 			wpriv->isPrimary = 1;
 		}
 
@@ -6032,9 +6065,9 @@ static void rcw_create_widget_areas(RemminaConnectionObject *cnnobj) {
 				g_free(childTitle);
 			}
 		}
-		REMMINA_DEBUG("monitor#%d (%s) primary=%d position=%dx%d size=%dx%d scale=%d",
+		REMMINA_DEBUG("monitor#%d (%s) primary=%d position=%dx%d size=%dx%d",
 			wpriv->monitor, wpriv->monitor == multimon_main_monitor?"main":"extra",
-			wpriv->isPrimary, wpriv->geometry.x,wpriv->geometry.y,wpriv->geometry.width,wpriv->geometry.height,wpriv->scale);
+			wpriv->isPrimary, wpriv->geometry.x,wpriv->geometry.y,wpriv->geometry.width,wpriv->geometry.height);
 	}
 	priv->multimon_main_monitor = multimon_main_monitor;
 }
@@ -6210,7 +6243,7 @@ gint rcw_get_monitor_count(RemminaConnectionWindow *cnnwin) {
 	return cnnwin->priv->multimon_areas->len;
 }
 
-gboolean rcw_get_monitor_info(RemminaConnectionWindow *cnnwin, gint index, gboolean*is_primary, gint*x, gint*y, gint*width, gint*height, gint*phys_width_mm, gint* phys_height_mm) {
+gboolean rcw_get_monitor_info(RemminaConnectionWindow *cnnwin, gint index, gboolean*is_primary, gint*x, gint*y, gint*width, gint*height, gint*phys_width_mm, gint* phys_height_mm, double* phys_scale_pc) {
 	TRACE_CALL(__func__);
 	g_return_val_if_fail(cnnwin != NULL && cnnwin->priv != NULL, FALSE);
 
@@ -6227,6 +6260,7 @@ gboolean rcw_get_monitor_info(RemminaConnectionWindow *cnnwin, gint index, gbool
 	if (height != NULL) *height = monwin->priv->geometry.height;
 	if (phys_width_mm != NULL) *phys_width_mm = monwin->priv->physicalWidth;
 	if (phys_height_mm != NULL) *phys_height_mm = monwin->priv->physicalHeight;
+	if (phys_scale_pc != NULL) *phys_scale_pc = monwin->priv->physicalScalePc;
 
 	return TRUE;
 }
@@ -6237,10 +6271,10 @@ gint multimon_get_monitor_count(RemminaProtocolWidget *proto) {
 	return rcw_get_monitor_count(proto->cnnobj->cnnwin);
 }
 
-gboolean multimon_get_monitor_info(RemminaProtocolWidget *proto, gint index, gboolean*is_primary, gint*x, gint*y, gint*width, gint*height, gint*phys_width_mm, gint* phys_height_mm) {
+gboolean multimon_get_monitor_info(RemminaProtocolWidget *proto, gint index, gboolean*is_primary, gint*x, gint*y, gint*width, gint*height, gint*phys_width_mm, gint* phys_height_mm, double* phys_scale_pc) {
 	TRACE_CALL(__func__);
 	g_return_val_if_fail(proto != NULL && proto->cnnobj != NULL && proto->cnnobj->cnnwin != NULL, FALSE);
-	return rcw_get_monitor_info(proto->cnnobj->cnnwin, index, is_primary, x, y, width, height, phys_width_mm, phys_height_mm);
+	return rcw_get_monitor_info(proto->cnnobj->cnnwin, index, is_primary, x, y, width, height, phys_width_mm, phys_height_mm, phys_scale_pc);
 }
 
 int multimon_get_main_monitor_index(RemminaProtocolWidget *proto) {
