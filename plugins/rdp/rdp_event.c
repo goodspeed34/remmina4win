@@ -940,6 +940,44 @@ static void remmina_rdp_event_init_keymap(rfContext *rfi, const gchar *strmap)
 	}
 }
 
+#ifdef GDK_WINDOWING_WIN32
+static DWORD remmina_rdp_event_win32_scancode(GdkEventKey *event, guint16 hardware_keycode, DWORD keyboard_type)
+{
+#if GTK_CHECK_VERSION(3, 22, 0)
+	if (hardware_keycode == event->hardware_keycode) {
+		DWORD scancode = gdk_event_get_scancode((GdkEvent *)event) & 0x1FF;
+		if (scancode & 0xFF)
+			return scancode;
+	}
+#endif
+	return GetVirtualScanCodeFromVirtualKeyCode(hardware_keycode, keyboard_type);
+}
+#endif
+
+static DWORD remmina_rdp_event_scancode(rfContext *rfi, GdkEventKey *event, guint16 hardware_keycode)
+{
+#if FREERDP_CHECK_VERSION(3, 11, 0)
+	DWORD keyboard_type = freerdp_settings_get_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardType);
+	if (keyboard_type == 0)
+		keyboard_type = WINPR_KBD_TYPE_IBM_ENHANCED;
+#ifdef GDK_WINDOWING_WIN32
+	DWORD scancode = remmina_rdp_event_win32_scancode(event, hardware_keycode, keyboard_type);
+#else
+#ifdef GDK_WINDOWING_X11
+	DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
+#else
+	DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
+#endif
+	DWORD scancode = GetVirtualScanCodeFromVirtualKeyCode(vc, keyboard_type);
+#endif
+	return freerdp_keyboard_remap_key(rfi->remap_table, scancode);
+#elif defined(GDK_WINDOWING_WIN32)
+	return remmina_rdp_event_win32_scancode(event, hardware_keycode, WINPR_KBD_TYPE_IBM_ENHANCED);
+#else
+	return freerdp_keyboard_get_rdp_scancode_from_x11_keycode(hardware_keycode);
+#endif
+}
+
 static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
@@ -1009,23 +1047,7 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 					}
 				}
 			}
-#if FREERDP_CHECK_VERSION(3, 11, 0)			
-			guint32 keyboard_type = freerdp_settings_get_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardType);
-			if (keyboard_type == 0){
-				keyboard_type = WINPR_KBD_TYPE_IBM_ENHANCED;
-			}
-#ifdef GDK_WINDOWING_X11
-			DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
-#elif defined(GDK_WINDOWING_WIN32)
-			DWORD vc = hardware_keycode;
-#else
-			DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
-#endif
-			const DWORD sc = GetVirtualScanCodeFromVirtualKeyCode(vc, keyboard_type); 
-			scancode = freerdp_keyboard_remap_key(rfi->remap_table, sc);
-#else
-			scancode = freerdp_keyboard_get_rdp_scancode_from_x11_keycode(hardware_keycode);
-#endif
+			scancode = remmina_rdp_event_scancode(rfi, event, hardware_keycode);
 			if (scancode) {
 				rdp_event.key_event.key_code = scancode & 0xFF;
 				rdp_event.key_event.extended = scancode & 0x100;
@@ -1049,24 +1071,7 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 			    unicode_keyval == 0 ||                                                      // Impossible to translate
 			    (event->state & (GDK_MOD1_MASK | GDK_CONTROL_MASK | GDK_SUPER_MASK)) != 0   // A modifier not recognized by gdk_keyval_to_unicode()
 			    ) {
-#if FREERDP_CHECK_VERSION(3, 11, 0)
-
-				guint32 keyboard_type = freerdp_settings_get_uint32(rfi->clientContext.context.settings, FreeRDP_KeyboardType);
-				if (keyboard_type == 0){
-					keyboard_type = WINPR_KBD_TYPE_IBM_ENHANCED;
-				}
-#ifdef GDK_WINDOWING_X11
-				DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
-#elif defined(GDK_WINDOWING_WIN32)
-				DWORD vc = hardware_keycode;
-#else
-				DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
-#endif
-				const DWORD sc = GetVirtualScanCodeFromVirtualKeyCode(vc, keyboard_type); 
-				scancode = freerdp_keyboard_remap_key(rfi->remap_table, sc);
-#else
-				scancode = freerdp_keyboard_get_rdp_scancode_from_x11_keycode(event->hardware_keycode);
-#endif
+				scancode = remmina_rdp_event_scancode(rfi, event, hardware_keycode);
 				rdp_event.key_event.key_code = scancode & 0xFF;
 				rdp_event.key_event.extended = scancode & 0x100;
 				rdp_event.key_event.extended1 = FALSE;

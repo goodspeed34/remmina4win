@@ -48,6 +48,13 @@ static gchar *rdp_keyboard_remapping_list = NULL;
 static void remmina_rdp_settings_kbd_init(void)
 {
 	TRACE_CALL(__func__);
+#ifdef GDK_WINDOWING_WIN32
+	CHAR layout[KL_NAMELENGTH];
+	keyboard_layout = rdp_keyboard_layout;
+	if (keyboard_layout == 0 && GetKeyboardLayoutNameA(layout))
+		keyboard_layout = (guint)g_ascii_strtoull(layout, NULL, 16);
+	return;
+#endif
 #if defined(GDK_WINDOWING_WAYLAND)
 	GdkDisplay* disp = gdk_display_get_default();
 	if (GDK_IS_WAYLAND_DISPLAY(disp)) {
