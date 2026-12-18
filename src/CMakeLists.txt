@@ -168,7 +168,10 @@ compile_gresources(
 add_custom_target(resource DEPENDS ${RESOURCE_FILE})
 add_executable(remmina ${REMMINA_SRCS} ${RESOURCE_FILE})
 add_dependencies(remmina resource)
-target_link_libraries(remmina ${GTK_LIBRARIES} -rdynamic)
+target_link_libraries(remmina ${GTK_LIBRARIES})
+if(UNIX)
+  target_link_libraries(remmina -rdynamic)
+endif()
 
 if(WITH_PYTHONLIBS)
   if(PythonLibs_FOUND)
@@ -245,7 +248,7 @@ if(sodium_FOUND)
 endif()
 
 # Default to OFF on macOS since we have native status item support
-if(APPLE)
+if(APPLE OR WIN32)
     option(HAVE_LIBAPPINDICATOR "Build with support for status icon. Appindicator is required" OFF)
 else()
     option(HAVE_LIBAPPINDICATOR "Build with support for status icon. Appindicator is required" ON)
@@ -286,7 +289,9 @@ if(NOT PCRE2_FOUND)
 endif()
 include_directories(SYSTEM ${PCRE2_INCLUDE_DIRS})
 
-add_subdirectory(external_tools)
+if(UNIX)
+  add_subdirectory(external_tools)
+endif()
 
 install(TARGETS remmina DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(

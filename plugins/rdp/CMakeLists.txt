@@ -66,6 +66,12 @@ add_definitions(-DFREERDP_REQUIRED_REVISION=${FREERDP_REQUIRED_REVISION})
 add_library(remmina-plugin-rdp MODULE ${REMMINA_PLUGIN_RDP_SRCS})
 set_target_properties(remmina-plugin-rdp PROPERTIES PREFIX "")
 set_target_properties(remmina-plugin-rdp PROPERTIES NO_SONAME 1)
+if(MINGW)
+    check_include_files(threads.h HAVE_C11_THREADS_H)
+    if(NOT HAVE_C11_THREADS_H)
+        target_compile_definitions(remmina-plugin-rdp PRIVATE __STDC_NO_THREADS__=1)
+    endif()
+endif()
 
 include_directories(
     ${REMMINA_COMMON_INCLUDE_DIRS}
