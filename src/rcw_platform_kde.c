@@ -39,13 +39,9 @@
 
  #include "remmina_log.h"
 
-#ifdef GDK_WINDOWING_WAYLAND
 #ifdef HAVE_KDE_OUTPUT_ORDER_V1
 #include "kde-output-order-v1-client.h"
-#endif
-#endif
 
-#if defined(HAVE_KDE_OUTPUT_ORDER_V1)
 /** KDE specifics: probe the primary monitor */
 static struct wl_display *display = NULL;
 static struct wl_registry *registry = NULL;
