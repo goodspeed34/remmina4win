@@ -3813,6 +3813,13 @@ static gboolean rcw_state_event(GtkWidget *widget, GdkEventWindowState *event, g
 		if (cnnwin->priv->multimon_areas != NULL) {
 			rcw_restore_widget_areas(cnnwin);
 		}
+	} else if ((event->changed_mask & GDK_WINDOW_STATE_ICONIFIED) &&
+			   !(event->new_window_state & GDK_WINDOW_STATE_ICONIFIED)) {
+		/* Deiconify is always reported by X11 window managers, unlike
+		 * the optional focused state bit and its ordering. */
+		if (cnnwin->priv->multimon_areas != NULL) {
+			rcw_restore_widget_areas(cnnwin);
+		}
 	}
 	if (event->changed_mask & GDK_WINDOW_STATE_FOCUSED) {
 		if (event->new_window_state & GDK_WINDOW_STATE_FOCUSED)
