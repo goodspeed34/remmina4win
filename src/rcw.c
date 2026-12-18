@@ -3470,6 +3470,47 @@ static void rcw_focus_in(RemminaConnectionWindow *cnnwin)
 	rcw_keyboard_grab_request(cnnobj, TRUE);
 }
 
+static gboolean rcw_unfocus_after_events(gpointer data)
+{
+	RemminaProtocolWidget *gp = REMMINA_PROTOCOL_WIDGET(data);
+	RemminaConnectionObject *cnnobj = gp->cnnobj;
+	if (!cnnobj || !cnnobj->connected)
+		return G_SOURCE_REMOVE;
+
+	GtkWidget *toplevel = gtk_widget_get_toplevel(GTK_WIDGET(gp));
+	RemminaConnectionWindow *cnnwin = REMMINA_IS_CONNECTION_WINDOW(toplevel) ? RCW(toplevel) : NULL;
+	if (cnnwin && rcw_get_visible_cnnobj(cnnwin) == cnnobj) {
+		if (gtk_window_has_toplevel_focus(GTK_WINDOW(cnnwin)))
+			return G_SOURCE_REMOVE;
+
+		GPtrArray *areas = cnnwin->priv->multimon_areas;
+		for (guint i = 0; areas && i < areas->len; i++) {
+			GtkWindow *window = GTK_WINDOW(g_ptr_array_index(areas, i));
+			if (gtk_window_has_toplevel_focus(window))
+				return G_SOURCE_REMOVE;
+		}
+	}
+
+	remmina_protocol_widget_call_feature_by_type(gp, REMMINA_PROTOCOL_FEATURE_TYPE_UNFOCUS, 0);
+	return G_SOURCE_REMOVE;
+}
+
+static void rcw_notify_unfocus(RemminaConnectionObject *cnnobj)
+{
+	if (!cnnobj->proto || !cnnobj->scrolled_container)
+		return;
+
+	if (IS_WAYLAND(cnnobj->cnnwin) && cnnobj->cnnwin->priv->multi_mon &&
+	    cnnobj->cnnwin->priv->multimon_areas) {
+		/* Let GTK process the focus-in of another window in the same session first. */
+		g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, rcw_unfocus_after_events,
+				g_object_ref(cnnobj->proto), g_object_unref);
+	} else {
+		remmina_protocol_widget_call_feature_by_type(REMMINA_PROTOCOL_WIDGET(cnnobj->proto),
+							     REMMINA_PROTOCOL_FEATURE_TYPE_UNFOCUS, 0);
+	}
+}
+
 static void rcw_focus_out(RemminaConnectionWindow *cnnwin)
 {
 	/* This function is the default signal handler for focus-out-event,
@@ -3490,9 +3531,7 @@ static void rcw_focus_out(RemminaConnectionWindow *cnnwin)
 	if (REMMINA_IS_SCROLLED_VIEWPORT(cnnobj->scrolled_container))
 		remmina_scrolled_viewport_remove_motion(REMMINA_SCROLLED_VIEWPORT(cnnobj->scrolled_container));
 
-	if (cnnobj->proto && cnnobj->scrolled_container)
-		remmina_protocol_widget_call_feature_by_type(REMMINA_PROTOCOL_WIDGET(cnnobj->proto),
-							     REMMINA_PROTOCOL_FEATURE_TYPE_UNFOCUS, 0);
+	rcw_notify_unfocus(cnnobj);
 }
 
 static gboolean
@@ -5811,11 +5850,20 @@ static gboolean rcw_other_fs_focus_in(MultimonWindow*w, GdkEventFocus *event, Re
 #if DEBUG_KB_GRABBING
 	REMMINA_DEBUG("DEBUG_KB_GRABBING: focus=%d %d", event->in, event->send_event);
 #endif
-	if (IS_WAYLAND(w)) {
+	gboolean wayland = IS_WAYLAND(w);
+	if (wayland) {
 		rcw_restore_widget_areas(cnnobj->cnnwin);
 	}
 	rcw_keyboard_grab_request(cnnobj, TRUE);
-	return TRUE;
+	/* Let GtkWindow track keyboard focus for the session-wide check on Wayland. */
+	return !wayland;
+}
+
+static gboolean rcw_other_fs_focus_out(MultimonWindow *w, GdkEventFocus *event, RemminaProtocolWidget *gp)
+{
+	if (gp->cnnobj && gp->cnnobj->connected)
+		rcw_notify_unfocus(gp->cnnobj);
+	return FALSE;
 }
 
 /* RCW_MULTIMON object */
@@ -5959,6 +6007,9 @@ static gint rcw_probe_monitors(RemminaConnectionObject *cnnobj, const gchar*moni
 		MultimonWindowPriv *wpriv = fullscreenWindow->priv;
 
 		g_signal_connect(GTK_WINDOW(fullscreenWindow), "focus-in-event", G_CALLBACK(rcw_other_fs_focus_in), cnnobj);
+		if (IS_WAYLAND(fullscreenWindow))
+			g_signal_connect_object(fullscreenWindow, "focus-out-event",
+						G_CALLBACK(rcw_other_fs_focus_out), cnnobj->proto, 0);
 		g_signal_connect(GTK_WINDOW(fullscreenWindow), "enter-notify-event", G_CALLBACK(rcw_other_fs_enter), cnnobj);
 		g_signal_connect(GTK_WINDOW(fullscreenWindow), "leave-notify-event", G_CALLBACK(rcw_other_fs_leave), cnnobj);
 
