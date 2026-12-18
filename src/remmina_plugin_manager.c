@@ -870,18 +870,34 @@ void remmina_append_json_objects_from_response_str(JsonReader *reader, GArray* d
 		json_reader_read_member(reader, "data");
 		const gchar* data = json_reader_get_string_value(reader);
 
-
 		/* Because the data is in the form \'\bdata\' and we only want data, we must remove three characters
-		and then add one more character at the end for NULL, which is (1 + total_length - 3). */
-		current_plugin->data = g_malloc(1 + g_utf8_strlen(data, -1) - 3);
+		and then add one more character at the end for NULL, which is (1 + total_length - 3) = data_len - 2. */
+		gsize data_len = (data != NULL) ? strlen(data) : 0;
+		if (data_len < 3) {
+			json_reader_end_member(reader);
+			json_reader_end_element(reader);
+			g_free((gpointer)current_plugin->name);
+			g_free((gpointer)current_plugin->version);
+			g_free((gpointer)current_plugin->file_name);
+			g_free(current_plugin);
+			plugin_array_index += 1;
+			continue;
+		}
+
+		current_plugin->data = g_malloc(data_len - 2);
 		if (current_plugin->data == NULL) {
+			json_reader_end_member(reader);
+			json_reader_end_element(reader);
+			g_free((gpointer)current_plugin->name);
+			g_free((gpointer)current_plugin->version);
+			g_free((gpointer)current_plugin->file_name);
 			g_free(current_plugin);
 			plugin_array_index += 1;
 			continue;
 		}
 
 		/* remove \'\b and \' */
-		g_strlcpy((char*)current_plugin->data, data + 2, g_utf8_strlen(data, -1) - 2);
+		g_strlcpy((char*)current_plugin->data, data + 2, data_len - 2);
 		json_reader_end_member(reader);
 
 		json_reader_read_member(reader, "signature");

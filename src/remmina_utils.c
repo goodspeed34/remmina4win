@@ -749,12 +749,23 @@ gchar *remmina_rsa_encrypt_string(EVP_PKEY *pubkey, const char *instr)
 	unsigned char *outptr;
 	unsigned char *ebuf = NULL;
 	gsize ebufLen;
-	int pkeyLen = EVP_PKEY_size(pubkey);
-	int inLen = strlen(instr);
-	remaining = inLen;
+	if (pubkey == NULL || instr == NULL) {
+		return NULL;
+	}
 
-	maxblksz = pkeyLen - RSA_OAEP_PAD_SIZE;
-	ebufLen = (((inLen - 1) / maxblksz) + 1) * pkeyLen;
+	int pkeyLen = EVP_PKEY_size(pubkey);
+	if (pkeyLen <= RSA_OAEP_PAD_SIZE) {
+		return NULL;
+	}
+
+	size_t inLen = strlen(instr);
+	if (inLen == 0) {
+		return g_strdup("");
+	}
+
+	remaining = (int)inLen;
+	maxblksz = (size_t)(pkeyLen - RSA_OAEP_PAD_SIZE);
+	ebufLen = ((inLen + maxblksz - 1) / maxblksz) * (size_t)pkeyLen;
 	ebuf = g_malloc(ebufLen);
 	if (ebuf == NULL) {
 		return NULL;
