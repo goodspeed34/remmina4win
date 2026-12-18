@@ -51,149 +51,89 @@ gboolean remmina_spice_file_import_test(RemminaFilePlugin *plugin, const gchar *
 
 	ext++;
 
-	if (g_strcmp0(ext, "vv") == 0)
+	if (g_ascii_strcasecmp(ext, "vv") == 0)
 		return TRUE;
 
 	return FALSE;
 }
 
 
-static void remmina_spice_file_import_field(RemminaFile *remminafile, const gchar *key, const gchar *value, char* host, char* port)
+RemminaFile *remmina_spice_file_import(RemminaFilePlugin *plugin, const gchar *from_file)
 {
 	TRACE_CALL(__func__);
-    int viewmode = 0;
-    const gchar *unix_string = "unix://";
+	const gchar *group = "virt-viewer";
+	g_autoptr(GKeyFile) keyfile = g_key_file_new();
+	g_autofree gchar *contents = NULL;
+	g_autofree gchar *converted = NULL;
+	gsize length;
 
-	if (g_strcmp0(key, "fullscreen") == 0) {
-        viewmode = atoi(value);
-        if (viewmode == 1){
-            viewmode = 2;
-        }
-        else{
-            viewmode = 1;
-        }
-		remmina_plugin_service->file_set_int(remminafile, "viewmode", viewmode);
-	} else if (g_strcmp0(key, "username") == 0) {
-		remmina_plugin_service->file_set_string(remminafile, "username", value);
-	} else if (g_strcmp0(key, "title") == 0) {
-		remmina_plugin_service->file_set_string(remminafile, "name", value);
-	} else if (g_strcmp0(key, "proxy") == 0) {
-		remmina_plugin_service->file_set_string(remminafile, "proxy", value);
-	} else if (g_strcmp0(key, "host") == 0) {
-        strncpy(host, value, 200);
-    } else if (g_strcmp0(key, "port") == 0) {
-        strncpy(port, value, 10);
-    }
-
-}
-
-
-static RemminaFile *remmina_spice_file_import_channel(GIOChannel *channel)
-{
-	TRACE_CALL(__func__);
-	gchar *p;
-	const gchar *enc;
-	gchar *line = NULL;
-	GError *error = NULL;
-	gsize bytes_read = 0;
-	RemminaFile *remminafile;
-	guchar magic[2] = { 0 };
-
-	if (g_io_channel_set_encoding(channel, NULL, &error) != G_IO_STATUS_NORMAL) {
-		g_print("g_io_channel_set_encoding: %s\n", error->message);
+	if (!g_file_get_contents(from_file, &contents, &length, NULL))
 		return NULL;
-	}
 
-	/* Try to detect the UTF-16 encoding */
-	if (g_io_channel_read_chars(channel, (gchar *)magic, 2, &bytes_read, &error) != G_IO_STATUS_NORMAL) {
-		g_print("g_io_channel_read_chars: %s\n", error->message);
-		return NULL;
-	}
-
-	if (magic[0] == 0xFF && magic[1] == 0xFE) {
-		enc = "UTF-16LE";
-	} else if (magic[0] == 0xFE && magic[1] == 0xFF) {
-		enc = "UTF-16BE";
-	} else {
-		enc = "UTF-8";
-		if (g_io_channel_seek_position(channel, 0, G_SEEK_SET, &error) != G_IO_STATUS_NORMAL) {
-			g_print("g_io_channel_seek: failed\n");
+	const gchar *data = contents;
+	if (length >= 2 &&
+	    (((guchar)data[0] == 0xff && (guchar)data[1] == 0xfe) ||
+	     ((guchar)data[0] == 0xfe && (guchar)data[1] == 0xff))) {
+		converted = g_convert(data, length, "UTF-8", "UTF-16", NULL, &length, NULL);
+		if (!converted)
 			return NULL;
-		}
+		data = converted;
+	} else if (length >= 3 && memcmp(data, "\xef\xbb\xbf", 3) == 0) {
+		data += 3;
+		length -= 3;
 	}
 
-	if (g_io_channel_set_encoding(channel, enc, &error) != G_IO_STATUS_NORMAL) {
-		g_print("g_io_channel_set_encoding: %s\n", error->message);
+	if (!g_key_file_load_from_data(keyfile, data, length, G_KEY_FILE_NONE, NULL))
 		return NULL;
+
+	g_autofree gchar *type = g_key_file_get_string(keyfile, group, "type", NULL);
+	g_autofree gchar *host = g_key_file_get_string(keyfile, group, "host", NULL);
+	if ((type && g_ascii_strcasecmp(type, "spice") != 0) || !host || !*host)
+		return NULL;
+
+	gint tls_port = g_key_file_get_integer(keyfile, group, "tls-port", NULL);
+	gint port = g_key_file_get_integer(keyfile, group, "port", NULL);
+	gboolean tls = tls_port > 0 && tls_port <= 65535;
+	if (tls)
+		port = tls_port;
+
+	g_autofree gchar *server = NULL;
+	if (port > 0 && port <= 65535) {
+		if (strchr(host, ':') && host[0] != '[')
+			server = g_strdup_printf("[%s]:%d", host, port);
+		else
+			server = g_strdup_printf("%s:%d", host, port);
+	} else {
+		server = g_strdup(host);
 	}
 
-	remminafile = remmina_plugin_service->file_new();
-
-
-    //host and port are stored seperately in vv file, so save each as we get to it to append 
-    //together in the remmina server format
-    char host[200] = "";
-    char port[10] = "";
-    char final[210] = "";
-
-	while (g_io_channel_read_line(channel, &line, NULL, &bytes_read, &error) == G_IO_STATUS_NORMAL) {
-		if (line == NULL)
-			break;
-
-		line[bytes_read] = '\0';
-		p = strchr(line, '=');
-
-		if (p) {
-			*p++ = '\0';
-            remmina_spice_file_import_field(remminafile, line, p, host, port);
-		}
-
-		g_free(line);
-	}
-    if (port[0] != 0){
-        strncat(final, host, strlen(host));
-        strncat(final + strlen(host), port, strlen(port));
-        remmina_plugin_service->file_set_string(remminafile, "server", final);
-    }
-    else {
-        remmina_plugin_service->file_set_string(remminafile, "server", host);
-    }
-
-
-    if (remmina_plugin_service->file_get_string(remminafile, "name") == NULL){
-        remmina_plugin_service->file_set_string(remminafile, "name",
-						remmina_plugin_service->file_get_string(remminafile, "server"));
-    }
-	
+	RemminaFile *remminafile = remmina_plugin_service->file_new();
+	g_autofree gchar *title = g_key_file_get_string(keyfile, group, "title", NULL);
+	remmina_plugin_service->file_set_string(remminafile, "server", server);
+	remmina_plugin_service->file_set_string(remminafile, "name", title ? title : server);
 	remmina_plugin_service->file_set_string(remminafile, "protocol", "SPICE");
+	remmina_plugin_service->file_set_int(remminafile, "usetls", tls);
+	remmina_plugin_service->file_set_int(remminafile, "viewmode",
+		g_key_file_get_boolean(keyfile, group, "fullscreen", NULL) ||
+		g_key_file_get_integer(keyfile, group, "fullscreen", NULL) == 1 ? 2 : 1);
 
-	return remminafile;
-}
-
-
-
-
-RemminaFile *remmina_spice_file_import(RemminaFilePlugin *plugin,const gchar *from_file)
-{
-	TRACE_CALL(__func__);
-	GIOChannel *channel;
-	GError *error = NULL;
-	RemminaFile *remminafile;
-
-	channel = g_io_channel_new_file(from_file, "r", &error);
-
-	if (channel == NULL) {
-		g_print("Failed to import %s: %s\n", from_file, error->message);
-		return NULL;
+	const gchar *fields[][2] = {
+		{ "username", "username" },
+		{ "proxy", "proxy" },
+		{ "ca", "spice_ca" },
+		{ "host-subject", "spice_cert_subject" },
+		{ "password", "password" }
+	};
+	for (gsize i = 0; i < G_N_ELEMENTS(fields); i++) {
+		g_autofree gchar *value = g_key_file_get_string(keyfile, group, fields[i][0], NULL);
+		if (value)
+			remmina_plugin_service->file_set_string(remminafile, fields[i][1], value);
 	}
-
-	remminafile = remmina_spice_file_import_channel(channel);
-	g_io_channel_shutdown(channel, TRUE, &error);
+	if (g_key_file_has_key(keyfile, group, "password", NULL))
+		remmina_plugin_service->file_set_int(remminafile, "disablepasswordstoring", TRUE);
 
 	return remminafile;
 }
-
-
 
 static gboolean remmina_spice_file_export_channel(RemminaFile *remminafile, FILE *fp)
 {
@@ -220,7 +160,8 @@ static gboolean remmina_spice_file_export_channel(RemminaFile *remminafile, FILE
                 }
                 if (port){
                     fprintf(fp, "host=%s\r\n", host);
-                    fprintf(fp, "port=%s\r\n", port);
+                    fprintf(fp, "%s=%s\r\n",
+                            remmina_plugin_service->file_get_int(remminafile, "usetls", FALSE) ? "tls-port" : "port", port);
                 }
                 else{
                     fprintf(fp, "host=%s\r\n", host);

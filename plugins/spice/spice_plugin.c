@@ -58,7 +58,6 @@ static void remmina_plugin_spice_main_channel_event_cb(SpiceChannel *, SpiceChan
 static void remmina_plugin_spice_agent_connected_event_cb(SpiceChannel *, RemminaProtocolWidget *);
 static void remmina_plugin_spice_display_ready_cb(GObject *, GParamSpec *, RemminaProtocolWidget *);
 static void remmina_plugin_spice_update_scale_mode(RemminaProtocolWidget *);
-static void remmina_plugin_spice_session_open_fd(RemminaProtocolWidget *);
 static void remmina_plugin_spice_channel_open_fd_cb(SpiceChannel *channel, gint tls G_GNUC_UNUSED, RemminaProtocolWidget *);
 static gboolean send_key_strokes(gpointer data);
 
@@ -91,16 +90,6 @@ static gchar* str_replace(const gchar *string, const gchar *search, const gchar 
 }
 
 static void
-remmina_plugin_spice_session_open_fd(RemminaProtocolWidget *gp)
-{
-	TRACE_CALL(__func__);
-	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
-	gint fd = remmina_plugin_service->open_unix_sock(gpdata->unixPath);
-	REMMINA_PLUGIN_DEBUG("Opening spice session with FD: %d -> %s", fd, gpdata->unixPath);
-	spice_session_open_fd(gpdata->session, fd);
-}
-
-static void
 remmina_plugin_spice_channel_open_fd_cb(SpiceChannel *channel, gint tls, RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
@@ -130,7 +119,8 @@ static void remmina_plugin_spice_init(RemminaProtocolWidget *gp)
 		G_CALLBACK(remmina_plugin_spice_channel_new_cb),
 		gp);
 	g_object_set(gpdata->session,
-		"password", g_strdup(remmina_plugin_service->file_get_string(remminafile, "password")),
+		"username", remmina_plugin_service->file_get_string(remminafile, "username"),
+		"password", remmina_plugin_service->file_get_string(remminafile, "password"),
 		"read-only", remmina_plugin_service->file_get_int(remminafile, "viewonly", FALSE),
 		"enable-audio", remmina_plugin_service->file_get_int(remminafile, "enableaudio", FALSE),
 		"enable-smartcard", remmina_plugin_service->file_get_int(remminafile, "sharesmartcard", FALSE),
@@ -157,7 +147,7 @@ static gboolean remmina_plugin_spice_open_connection(RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
 
-	gint port;
+	gint port = XSPICE_DEFAULT_PORT;
 	const gchar *cacert;
 	gchar *host, *tunnel;
 	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
@@ -171,6 +161,11 @@ static gboolean remmina_plugin_spice_open_connection(RemminaProtocolWidget *gp)
 
 	/**-START- UNIX socket */
 	if(strstr(tunnel, "unix:///") != NULL) {
+#ifdef G_OS_WIN32
+		remmina_plugin_service->protocol_plugin_set_error(gp, _("Unix socket connections are unavailable on Windows."));
+		g_free(tunnel);
+		return FALSE;
+#else
 		REMMINA_PLUGIN_DEBUG("Tunnel contain unix:// -> %s", tunnel);
 		gchar *val = str_replace(tunnel, "unix://", "");
 		REMMINA_PLUGIN_DEBUG("tunnel after cleaning = %s", val);
@@ -178,16 +173,28 @@ static gboolean remmina_plugin_spice_open_connection(RemminaProtocolWidget *gp)
 		gpdata->isUnix = TRUE;
 		gint fd = remmina_plugin_service->open_unix_sock(val);
 		REMMINA_PLUGIN_DEBUG("Unix socket fd: %d", fd);
+		g_free(gpdata->unixPath);
 		gpdata->unixPath = g_strdup(val);
-		if (fd > 0)
-			remmina_plugin_spice_session_open_fd(gp);
 		g_free(val);
+		g_free(tunnel);
+		if (fd < 0) {
+			remmina_plugin_service->protocol_plugin_set_error(gp, _("Connection to the SPICE server dropped."));
+			return FALSE;
+		}
+		return spice_session_open_fd(gpdata->session, fd);
+#endif
 	} else {
 
 		remmina_plugin_service->get_server_port(tunnel,
 				XSPICE_DEFAULT_PORT,
 				&host,
 				&port);
+		if (!host || !*host) {
+			g_free(host);
+			g_free(tunnel);
+			remmina_plugin_service->protocol_plugin_set_error(gp, _("Invalid server address."));
+			return FALSE;
+		}
 
 		g_object_set(gpdata->session, "host", host, NULL);
 		gpdata->isUnix = FALSE;
@@ -209,19 +216,22 @@ static gboolean remmina_plugin_spice_open_connection(RemminaProtocolWidget *gp)
 			if (cacert) {
 				g_object_set(gpdata->session, "ca-file", cacert, NULL);
 			}
+			const gchar *ca = remmina_plugin_service->file_get_string(remminafile, "spice_ca");
+			if (ca && *ca) {
+				GByteArray *certificates = g_byte_array_new();
+				g_byte_array_append(certificates, (const guint8 *)ca, strlen(ca));
+				g_object_set(gpdata->session, "ca", certificates, NULL);
+				g_byte_array_unref(certificates);
+			}
+			const gchar *subject = remmina_plugin_service->file_get_string(remminafile, "spice_cert_subject");
+			if (subject && *subject)
+				g_object_set(gpdata->session, "cert-subject", subject, "verify", SPICE_SESSION_VERIFY_SUBJECT, NULL);
 		}
 		g_free(s_port);
 		s_port = NULL;
 
-		spice_session_connect(gpdata->session);
+		return spice_session_connect(gpdata->session);
 	}
-	/** -END- UNIX socket */
-	/*
-	 * FIXME: Add a waiting loop until the g_signal "channel-event" occurs.
-	 * If the event is SPICE_CHANNEL_OPENED, TRUE should be returned,
-	 * otherwise FALSE should be returned.
-	 */
-	return TRUE;
 }
 
 static gboolean remmina_plugin_spice_close_connection(RemminaProtocolWidget *gp)
@@ -246,6 +256,7 @@ static gboolean remmina_plugin_spice_close_connection(RemminaProtocolWidget *gp)
 		spice_session_disconnect(gpdata->session);
 		g_object_unref(gpdata->session);
 		gpdata->session = NULL;
+		g_clear_pointer(&gpdata->unixPath, g_free);
 		remmina_plugin_service->protocol_plugin_signal_connection_closed(gp);
 	}
 
