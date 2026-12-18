@@ -184,9 +184,7 @@ int remmina_exec_set_setting(gchar *profilefilename, gchar **settings)
 	RemminaFile *remminafile;
 	int i;
 	gchar **tk, *value = NULL;
-	char *line = NULL;
-	size_t len = 0;
-	ssize_t read;
+	GString *line;
 	gboolean abort = FALSE;
 
 	remminafile = remmina_file_manager_load_file(profilefilename);
@@ -195,15 +193,19 @@ int remmina_exec_set_setting(gchar *profilefilename, gchar **settings)
 		g_print("Unable to open profile file %s\n", profilefilename);
 		return 2;
 	}
+	line = g_string_new(NULL);
 
 	for(i = 0; settings[i] != NULL && !abort; i++) {
 		if (strlen(settings[i]) > 0) {
 			tk = g_strsplit(settings[i], "=", 2);
 			if (tk[1] == NULL) {
-				read = getline(&line, &len, stdin);
-				if (read > 0) {
-					newline_remove(line);
-					value = line;
+				int c;
+				g_string_truncate(line, 0);
+				while ((c = fgetc(stdin)) != EOF && c != '\n')
+					g_string_append_c(line, c);
+				if (line->len > 0 || c == '\n') {
+					newline_remove(line->str);
+					value = line->str;
 				} else {
 					g_print("Error: an extra line of standard input is needed\n");
 					abort = TRUE;
@@ -215,7 +217,7 @@ int remmina_exec_set_setting(gchar *profilefilename, gchar **settings)
 		}
 	}
 
-	if (line) free(line);
+	g_string_free(line, TRUE);
 
 	if (!abort) remmina_file_save(remminafile);
 

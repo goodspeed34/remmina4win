@@ -39,7 +39,7 @@
 #include "config.h"
 #include <ctype.h>
 #include <gio/gio.h>
-#ifndef __APPLE__
+#if defined(G_OS_UNIX) && !defined(__APPLE__)
 #include <gio/gdesktopappinfo.h>
 #endif
 #include <gdk/gdkkeysyms.h>
@@ -1261,7 +1261,7 @@ void remmina_main_on_action_application_preferences(GSimpleAction *action, GVari
 void remmina_main_on_action_application_default(GSimpleAction *action, GVariant *param, gpointer data)
 {
 	TRACE_CALL(__func__);
-#ifndef __APPLE__
+#if defined(G_OS_UNIX) && !defined(__APPLE__)
 	g_autoptr(GError) error = NULL;
 	GDesktopAppInfo *desktop_info;
 	GAppInfo *info = NULL;

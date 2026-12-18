@@ -37,7 +37,6 @@
 #include <glib/gi18n.h>
 #include <glib.h>
 #include <stdlib.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #include "remmina_utils.h"
 #include "remmina_ext_exec.h"

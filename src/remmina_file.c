@@ -42,7 +42,6 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <locale.h>
-#include <langinfo.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -71,7 +70,9 @@
 #define KEYFILE_GROUP_REMMINA "remmina"
 #define KEYFILE_GROUP_STATE "Remmina Connection States"
 
+#ifndef G_OS_WIN32
 static struct timespec times[2];
+#endif
 
 static RemminaFile *
 remmina_file_new_empty(void)
@@ -1069,7 +1070,7 @@ remmina_file_get_datetime(RemminaFile *remminafile)
 	GFile *file;
 	GFileInfo *info;
 
-	struct timeval tv;
+	time_t timestamp;
 	struct tm *ptm;
 	char time_string[256];
 	gchar *tmps;
@@ -1113,9 +1114,9 @@ remmina_file_get_datetime(RemminaFile *remminafile)
 		g_object_unref(info);
 	}
 
-	tv.tv_sec = mtime;
+	timestamp = mtime;
 
-	ptm = localtime(&tv.tv_sec);
+	ptm = localtime(&timestamp);
 	strftime(time_string, sizeof(time_string), "%F - %T", ptm);
 
 	gchar *modtime_string = g_locale_to_utf8(time_string, -1, NULL, NULL, NULL);
@@ -1135,6 +1136,13 @@ remmina_file_touch(RemminaFile *remminafile)
 {
 	TRACE_CALL(__func__);
 	int fd;
+#ifdef G_OS_WIN32
+	fd = g_open(remminafile->statefile, O_CREAT | O_EXCL | O_WRONLY, 0644);
+	if (fd >= 0)
+		close(fd);
+	else if (errno != EEXIST)
+		REMMINA_DEBUG("open %s:", remminafile->statefile);
+#else
 	struct stat st;
 	int r;
 
@@ -1159,4 +1167,5 @@ remmina_file_touch(RemminaFile *remminafile)
 	close(fd);
 
 	remmina_file_touch(remminafile);
+#endif
 }

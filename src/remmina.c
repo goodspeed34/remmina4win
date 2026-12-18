@@ -46,7 +46,9 @@
 #endif
 #include <gio/gio.h>
 #include <glib/gi18n.h>
+#ifdef G_OS_UNIX
 #include <glib-unix.h>
+#endif
 #include <stdlib.h>
 
 #include "config.h"
@@ -294,11 +296,13 @@ static gint remmina_on_command_line(GApplication *app, GApplicationCommandLine *
 	return status;
 }
 
+#ifdef G_OS_UNIX
 static gboolean remmina_sigint_cb(gpointer data)
 {
 	remmina_application_condexit(REMMINA_CONDEXIT_ONQUIT);
 	return G_SOURCE_REMOVE;
 }
+#endif
 
 static void remmina_on_startup(GApplication *app)
 {
@@ -321,8 +325,10 @@ static void remmina_on_startup(GApplication *app)
 	* windows with .desktop file which has the same StartupWMClass */
 	gdk_set_program_class(REMMINA_CLASS_ID);
 
+#ifdef G_OS_UNIX
 	g_unix_signal_add(SIGINT, remmina_sigint_cb, NULL);
 	g_unix_signal_add(SIGTERM, remmina_sigint_cb, NULL);
+#endif
 
 	gtk_icon_theme_append_search_path(gtk_icon_theme_get_default(),
 					  REMMINA_RUNTIME_DATADIR G_DIR_SEPARATOR_S "icons");
@@ -421,10 +427,14 @@ int main(int argc, char *argv[])
 
 	/* Enable wayland backend only after GTK 3.22.27 or the clipboard
 	 * will not work. See GTK bug 790031 */
+#ifdef G_OS_WIN32
+	gdk_set_allowed_backends("win32");
+#else
 	if (remmina_gtk_check_version(3, 22, 27))
 		gdk_set_allowed_backends("wayland,x11,broadway,quartz,mir");
 	else
 		gdk_set_allowed_backends("x11,broadway,quartz,mir");
+#endif
 
 	remmina_masterthread_exec_save_main_thread_id();
 

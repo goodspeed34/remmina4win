@@ -336,6 +336,7 @@ remmina_public_combine_path(const gchar *path1, const gchar *path2)
 
 gint remmina_public_open_unix_sock(const char *unixsock)
 {
+#ifdef HAVE_SYS_UN_H
     struct sockaddr_un addr;
     int fd;
 
@@ -360,6 +361,9 @@ gint remmina_public_open_unix_sock(const char *unixsock)
     }
 
     return fd;
+#else
+	return -1;
+#endif
 }
 
 void remmina_public_get_server_port_old(const gchar *server, gint defaultport, gchar **host, gint *port)
@@ -492,6 +496,7 @@ gboolean remmina_public_get_xauth_cookie(const gchar *display, gchar **msg)
 gint remmina_public_open_xdisplay(const gchar *disp)
 {
 	TRACE_CALL(__func__);
+#ifdef HAVE_SYS_UN_H
 	gchar *display;
 	gchar *ptr;
 	gint port;
@@ -520,6 +525,9 @@ gint remmina_public_open_xdisplay(const gchar *disp)
 
 	g_free(display);
 	return sock;
+#else
+	return -1;
+#endif
 }
 
 /* Find hardware keycode for the requested keyval */

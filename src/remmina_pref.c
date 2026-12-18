@@ -42,7 +42,6 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/time.h>
-#include <sys/utsname.h>
 
 #include <glib/gstdio.h>
 #include <gdk/gdkkeysyms.h>

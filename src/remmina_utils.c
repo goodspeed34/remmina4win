@@ -39,12 +39,16 @@
 
 #include <stdlib.h>
 #include <unistd.h>
-#include <sys/utsname.h>
 #include <locale.h>
 
 #include <glib/gi18n.h>
 #include <glib/gstdio.h>
 #include <gio/gio.h>
+#ifdef G_OS_WIN32
+#include <windows.h>
+#else
+#include <sys/utsname.h>
+#endif
 #include <openssl/evp.h>
 
 #if OPENSSL_VERSION_MAJOR >= 3
@@ -319,7 +323,7 @@ static gchar *remmina_utils_read_distrofile(gchar *filename)
 {
 	TRACE_CALL(__func__);
 	gsize file_sz;
-	struct stat st;
+	GStatBuf st;
 	gchar *distro_desc = NULL;
 	GError *err = NULL;
 
@@ -370,12 +374,16 @@ gchar *remmina_utils_get_lang(void)
 gchar *remmina_utils_get_kernel_name(void)
 {
 	TRACE_CALL(__func__);
+#ifdef G_OS_WIN32
+	return g_strdup("Windows");
+#else
 	struct utsname u;
 
 	if (uname(&u) == -1) {
 		return NULL;
 	}
 	return g_strdup(u.sysname);
+#endif
 }
 
 /**
@@ -385,12 +393,16 @@ gchar *remmina_utils_get_kernel_name(void)
 gchar *remmina_utils_get_kernel_release(void)
 {
 	TRACE_CALL(__func__);
+#ifdef G_OS_WIN32
+	return g_get_os_info(G_OS_INFO_KEY_VERSION_ID);
+#else
 	struct utsname u;
 
 	if (uname(&u) == -1) {
 		return NULL;
 	}
 	return g_strdup(u.release);
+#endif
 }
 
 /**
@@ -400,12 +412,27 @@ gchar *remmina_utils_get_kernel_release(void)
 gchar *remmina_utils_get_kernel_arch(void)
 {
 	TRACE_CALL(__func__);
+#ifdef G_OS_WIN32
+	SYSTEM_INFO info;
+	GetNativeSystemInfo(&info);
+	switch (info.wProcessorArchitecture) {
+	case PROCESSOR_ARCHITECTURE_AMD64:
+		return g_strdup("x86_64");
+	case PROCESSOR_ARCHITECTURE_INTEL:
+		return g_strdup("x86");
+	case PROCESSOR_ARCHITECTURE_ARM64:
+		return g_strdup("aarch64");
+	default:
+		return NULL;
+	}
+#else
 	struct utsname u;
 
 	if (uname(&u) == -1) {
 		return NULL;
 	}
 	return g_strdup(u.machine);
+#endif
 }
 
 gchar *remmina_utils_run_command(gchar* command)
@@ -571,7 +598,7 @@ gchar *remmina_utils_get_mage(void)
 	struct stat sb;
 
 	if (stat("/etc/machine-id", &sb) == 0) {
-		sprintf(mage, "%ld", (long)(time(NULL) - sb.st_mtim.tv_sec));
+		sprintf(mage, "%ld", (long)(time(NULL) - sb.st_mtime));
 	}
 	else {
 		strcpy(mage, "0");
