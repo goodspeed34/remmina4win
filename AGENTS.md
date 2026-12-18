@@ -2,7 +2,7 @@
 
 ## Porting Goals and Upstream
 
-Deliver a native 64-bit Microsoft Windows port of Remmina using MSYS2 MINGW64, with working RDP and VNC plugins as the minimum supported feature set. Preserve Remmina's existing architecture and upstream-quality code.
+Deliver a native 64-bit Microsoft Windows port of Remmina using MSYS2 MINGW64, with working RDP, VNC and SPICE plugins. Preserve Remmina's existing architecture and upstream-quality code.
 
 Base porting branches on the official [Remmina repository](https://gitlab.com/Remmina/Remmina)'s default branch (`master`). Preserve upstream Git history and record the starting revision. Keep platform-specific behavior isolated, prefer portable GLib/GTK APIs and CMake feature checks, and preserve functionality on existing platforms.
 
@@ -11,7 +11,7 @@ Base porting branches on the official [Remmina repository](https://gitlab.com/Re
 Use the upstream directory layout after importing the source.
 
 - `src/` contains the GTK3 application and core C code, with public plugin interfaces in `src/include/remmina/`.
-- `plugins/rdp/` and `plugins/vnc/` implement RDP (FreeRDP/WinPR) and VNC (LibVNCServer/LibVNCClient).
+- `plugins/rdp/`, `plugins/vnc/` and `plugins/spice/` implement RDP, VNC and SPICE.
 - `cmake/` contains dependency discovery and build configuration.
 - `data/ui/`, `data/icons/`, `res/`, and `po/` contain UI definitions, assets, and translations.
 - `.gitlab-ci.yml` and `ci/` define upstream build validation.
@@ -32,7 +32,7 @@ cmake --install build
 ./build/stage/bin/remmina.exe
 ```
 
-Confirm RDP and VNC load. Run `bash scripts/build-windows.sh` for a release ZIP and NSIS installer. Keep generated artifacts out of Git and retain the full runtime dependency closure.
+Confirm RDP, VNC and SPICE load. Run `bash scripts/build-windows.sh` for a release ZIP and NSIS installer. Keep generated artifacts out of Git and retain the full runtime dependency closure.
 
 ## Coding Style
 

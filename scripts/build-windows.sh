@@ -26,7 +26,7 @@ cmake -S "$source_dir" -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$(cygpath -m "$prefix")" \
     -DCMAKE_INSTALL_PREFIX="$(cygpath -m "$stage_dir")" \
-    -DWITH_FREERDP3=ON -DWITH_LIBVNCSERVER=ON \
+    -DWITH_FREERDP3=ON -DWITH_LIBVNCSERVER=ON -DWITH_SPICE=ON \
     -DWITH_SSE2=ON -DWITH_TRACE_CALLS=OFF -DWITH_WINDOWS_TESTS=OFF
 cmake --build "$build_dir" --parallel "${JOBS:-4}"
 cmake --install "$build_dir" --component Unspecified --strip
@@ -56,8 +56,24 @@ else
 fi
 test -s "$stage_dir/etc/ssl/cert.pem"
 
+gst_dir=lib/gstreamer-1.0
+gst_scanner=libexec/gstreamer-1.0/gst-plugin-scanner.exe
+mkdir -p "$stage_dir/$gst_dir" "$stage_dir/$(dirname "$gst_scanner")" \
+    "$stage_dir/lib/gio/modules" "$stage_dir/lib/sasl2"
+# SPICE video decoders, playback pipeline and Windows audio backends.
+for plugin in app coreelements playback typefindfunctions videoconvertscale \
+    jpeg vpx libav videoparsersbad audioconvert audioresample autodetect \
+    volume directsound wasapi wasapi2; do
+    cp "$prefix/$gst_dir/libgst$plugin.dll" "$stage_dir/$gst_dir/"
+done
+cp "$prefix/$gst_scanner" "$stage_dir/$gst_scanner"
+cp "$prefix/lib/gio/modules/"{libgiognutls,libgioopenssl,libgiolibproxy}.dll "$stage_dir/lib/gio/modules/"
+gio-querymodules "$(cygpath -m "$stage_dir/lib/gio/modules")"
+cp "$prefix/lib/sasl2/"*.dll "$stage_dir/lib/sasl2/"
+cp "$prefix/bin/"{freebl3,softokn3,nssckbi}.dll "$stage_dir/bin/"
+
 system_dir=$(cygpath -u "$WINDIR")/System32
-mapfile -d '' -t binaries < <(find "$stage_dir/bin" "$stage_dir/lib" -type f \( -iname '*.dll' -o -iname '*.exe' \) -print0)
+mapfile -d '' -t binaries < <(find "$stage_dir/bin" "$stage_dir/lib" "$stage_dir/libexec" -type f \( -iname '*.dll' -o -iname '*.exe' \) -print0)
 
 for ((i = 0; i < ${#binaries[@]}; i++)); do
     imports=$(objdump -p "${binaries[i]}" | awk '/DLL Name:/ { print $3 }')
@@ -85,7 +101,7 @@ cp COPYING LICENSE LICENSE.OpenSSL AUTHORS README.windows.md "$stage_dir/"
     git rev-parse HEAD
     gcc --version | sed -n '1p'
     sed -n 's/^CMAKE_C_FLAGS_RELEASE:STRING=/Release C flags: /p' "$build_dir/CMakeCache.txt"
-    for library in gtk+-3.0 freerdp3 libvncclient; do
+    for library in gtk+-3.0 freerdp3 libvncclient spice-client-gtk-3.0 gstreamer-1.0; do
         printf '%s %s\n' "$library" "$(pkg-config --modversion "$library")"
     done
 } > "$stage_dir/BUILD-INFO.txt"

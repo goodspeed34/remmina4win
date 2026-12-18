@@ -1,13 +1,13 @@
 # Remmina for Windows (MINGW64)
 
-The native 64-bit Windows build uses GTK3, FreeRDP 3 and LibVNCClient. RDP and VNC are the required protocol plugins. Saved credentials use Windows Credential Manager when available. SSH tunneling, SFTP, VTE, EXEC, and Linux desktop integrations are currently unavailable in the default Windows build.
+The native 64-bit Windows build uses GTK3, FreeRDP 3, LibVNCClient and SPICE GTK. RDP, VNC and SPICE are available through the protocol plugins. Saved credentials use Windows Credential Manager when available. SSH tunneling, SFTP, VTE, EXEC, and Linux desktop integrations are currently unavailable in the default Windows build.
 
 ## Build
 
 Open the MSYS2 **MINGW64** shell and install the following packages.
 
 ```sh
-pacman -S --needed mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,gtk3,freerdp,libvncserver,libsodium,json-glib,curl,gettext-tools,libgcrypt,openssl,pcre2,python,nsis}
+pacman -S --needed mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,gtk3,freerdp,libvncserver,spice-gtk,gobject-introspection,gst-plugins-good,gst-plugins-bad,gst-libav,libsodium,json-glib,curl,gettext-tools,libgcrypt,openssl,pcre2,python,nsis}
 ```
 
 From the Remmina source directory, run the release build and staging script.
@@ -16,7 +16,7 @@ From the Remmina source directory, run the release build and staging script.
 bash scripts/build-windows.sh
 ```
 
-The script builds to `build/mingw64-release/`, stages the stripped Release application and its runtime DLLs in `build/windows-x64/`, and creates `build/windows-x64.zip` and, if NSIS is installed, `build/windows-x64-setup.exe`. It retains the runtime dependency closure, including FreeRDP's video codecs. It also accepts separate build and staging directory arguments. Use a new staging directory for each package.
+The script builds to `build/mingw64-release/`, stages the stripped Release application and its runtime DLLs in `build/windows-x64/`, and creates `build/windows-x64.zip` and, if NSIS is installed, `build/windows-x64-setup.exe`. It retains the runtime dependency closure, including FreeRDP and SPICE video codecs and Windows audio backends. It also accepts separate build and staging directory arguments. Use a new staging directory for each package.
 
 ## Run
 
@@ -24,14 +24,14 @@ Run the installer on 64-bit Windows 10 or later. It installs for the current use
 
 For portable use, extract the ZIP and launch `bin/remmina.exe` to open the graphical application without a console. Keep the `bin`, `lib`, and `share` directories together. Both packages include their native runtime dependencies and require no MSYS2 installation on the target computer.
 
-To check that both protocol plugins have loaded, run the following from the extracted directory in PowerShell.
+To check which protocol plugins have loaded, run the following from the extracted directory in PowerShell.
 
 ```powershell
 .\bin\remmina-cli.exe --full-version
 ```
 
-The output should list `RDP` and `VNC` protocol plugins and the Git revision. Use `remmina-cli.exe` for terminal commands and scripting. Configure connections using the normal profile editor or quick-connect bar.
+The output should list `RDP`, `VNC` and `SPICE` protocol plugins and the Git revision. Use `remmina-cli.exe` for terminal commands and scripting. Configure connections using the normal profile editor or quick-connect bar.
 
 ## Validation
 
-For a development build, use CMake with `-DCMAKE_BUILD_TYPE=Debug`, `-DWITH_FREERDP3=ON`, and a separate install prefix. Enable `-DWITH_WINDOWS_TESTS=ON` and run `ctest --test-dir build/mingw64 --output-on-failure` to check the credential backend and executable subsystems. Test connections to RDP and VNC servers, including authentication, rendering, keyboard and mouse events, clipboard operations and clean disconnection. On Windows, use TCP server addresses for the VNC plugin.
+For a development build, use CMake with `-DCMAKE_BUILD_TYPE=Debug`, `-DWITH_FREERDP3=ON`, and a separate install prefix. Enable `-DWITH_WINDOWS_TESTS=ON` and run `ctest --test-dir build/mingw64 --output-on-failure` to check the credential backend and executable subsystems. Test connections to RDP, VNC and SPICE servers, including authentication, rendering, keyboard and mouse events, clipboard operations and clean disconnection. On Windows, use TCP server addresses for VNC and SPICE.

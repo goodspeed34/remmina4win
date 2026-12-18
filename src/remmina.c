@@ -408,10 +408,19 @@ int main(int argc, char *argv[])
 	if (install_dir) {
 		g_autofree gchar *modules_dir = g_build_filename(install_dir, "lib", "ossl-modules", NULL);
 		g_autofree gchar *ca_file = g_build_filename(install_dir, "etc", "ssl", "cert.pem", NULL);
+		g_autofree gchar *gst_dir = g_build_filename(install_dir, "lib", "gstreamer-1.0", NULL);
+		g_autofree gchar *gst_scanner = g_build_filename(install_dir, "libexec", "gstreamer-1.0", "gst-plugin-scanner.exe", NULL);
+		g_autofree gchar *sasl_dir = g_build_filename(install_dir, "lib", "sasl2", NULL);
 		if (g_file_test(modules_dir, G_FILE_TEST_IS_DIR))
 			g_setenv("OPENSSL_MODULES", modules_dir, FALSE);
 		if (g_file_test(ca_file, G_FILE_TEST_IS_REGULAR))
 			g_setenv("SSL_CERT_FILE", ca_file, FALSE);
+		if (g_file_test(gst_dir, G_FILE_TEST_IS_DIR))
+			g_setenv("GST_PLUGIN_SYSTEM_PATH_1_0", gst_dir, FALSE);
+		if (g_file_test(gst_scanner, G_FILE_TEST_IS_REGULAR))
+			g_setenv("GST_PLUGIN_SCANNER_1_0", gst_scanner, FALSE);
+		if (g_file_test(sasl_dir, G_FILE_TEST_IS_DIR))
+			g_setenv("SASL_PATH", sasl_dir, FALSE);
 	}
 #endif
 

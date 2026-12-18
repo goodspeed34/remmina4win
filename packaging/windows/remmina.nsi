@@ -149,6 +149,7 @@ Section "Remmina (required)" SecMain
   WriteRegStr HKCU "Software\Classes\${PROFILE_ID}\shell\open\command" "" '"$INSTDIR\bin\remmina.exe" -c "%1"'
   WriteRegStr HKCU "Software\Classes\.remmina\OpenWithProgids" "${PROFILE_ID}" ""
   WriteRegStr HKCU "Software\Classes\.rdp\OpenWithProgids" "${PROFILE_ID}" ""
+  WriteRegStr HKCU "Software\Classes\.vv\OpenWithProgids" "${PROFILE_ID}" ""
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
 
@@ -173,7 +174,7 @@ Section /o "Desktop shortcut" SecDesktop
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The native Remmina client, RDP and VNC plugins, and runtime libraries."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The native Remmina client, RDP, VNC and SPICE plugins, and runtime libraries."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCompact} "Use fast, transparent Windows compression to save disk space. Available on NTFS."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Add a shortcut to the desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -218,6 +219,7 @@ Section "Uninstall"
   Delete "$DESKTOP\${APP_NAME}.lnk"
   DeleteRegValue HKCU "Software\Classes\.remmina\OpenWithProgids" "${PROFILE_ID}"
   DeleteRegValue HKCU "Software\Classes\.rdp\OpenWithProgids" "${PROFILE_ID}"
+  DeleteRegValue HKCU "Software\Classes\.vv\OpenWithProgids" "${PROFILE_ID}"
   DeleteRegKey HKCU "Software\Classes\${PROFILE_ID}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${SETTINGS_KEY}"
