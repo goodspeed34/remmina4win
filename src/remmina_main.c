@@ -1624,9 +1624,40 @@ static gboolean remmina_main_quickconnect(void)
 	return FALSE;
 }
 
+/**
+ * Connect to the first connection profile listed for the text in the search bar.
+ *
+ * @return TRUE if the search has a result to connect to.
+ */
+static gboolean remmina_main_connect_first_search_result(void)
+{
+	TRACE_CALL(__func__);
+	GtkTreeSelection *selection;
+	GtkTreeIter iter;
+
+	if (gtk_entry_get_text_length(remminamain->entry_quick_connect_server) == 0)
+		return FALSE;
+	if (!gtk_tree_model_get_iter_first(remminamain->priv->file_model_sort, &iter))
+		return FALSE;
+
+	/* Select the profile, as a click on its row does */
+	selection = gtk_tree_view_get_selection(remminamain->tree_files_list);
+	gtk_tree_selection_unselect_all(selection);
+	gtk_tree_selection_select_iter(selection, &iter);
+	if (!remminamain->priv->selected_filename)
+		return FALSE;
+
+	remmina_main_on_action_connection_connect(NULL, NULL, NULL);
+	return TRUE;
+}
+
 gboolean remmina_main_quickconnect_on_click(GtkWidget *widget, gpointer user_data)
 {
 	TRACE_CALL(__func__);
+	/* Enter connects to the first profile found by the search. Only a text that
+	 * matches no profile is used as the server of a quick connection */
+	if (remmina_main_connect_first_search_result())
+		return FALSE;
 	if (!kioskmode && kioskmode == FALSE)
 		return remmina_main_quickconnect();
 	return FALSE;
@@ -1666,6 +1697,14 @@ static void remmina_main_on_accel_search_toggle(RemminaMain *remminamain)
 {
 	TRACE_CALL(__func__);
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(remminamain->search_toggle), TRUE);
+}
+
+/* Show the search bar if it is hidden and move the keyboard focus to its entry */
+static void remmina_main_on_accel_search_focus(RemminaMain *remminamain)
+{
+	TRACE_CALL(__func__);
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(remminamain->search_toggle), TRUE);
+	gtk_widget_grab_focus(GTK_WIDGET(remminamain->entry_quick_connect_server));
 }
 
 void remmina_main_on_action_expand(GSimpleAction *action, GVariant *param, gpointer data)
@@ -2001,6 +2040,8 @@ GtkWidget *remmina_main_new(void)
 				g_cclosure_new_swap(G_CALLBACK(remmina_main_on_accel_application_preferences), NULL, NULL));
 	gtk_accel_group_connect(accel_group, GDK_KEY_F, GDK_CONTROL_MASK, 0,
 				g_cclosure_new_swap(G_CALLBACK(remmina_main_on_accel_search_toggle), remminamain, NULL));
+	gtk_accel_group_connect(accel_group, GDK_KEY_L, GDK_CONTROL_MASK, 0,
+				g_cclosure_new_swap(G_CALLBACK(remmina_main_on_accel_search_focus), remminamain, NULL));
 
 	/* Connect signals */
 	gtk_builder_connect_signals(remminamain->builder, NULL);
