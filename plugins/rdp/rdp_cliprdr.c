@@ -59,8 +59,17 @@
 #define CB_FORMAT_JPEG 0xD012
 #define CB_FORMAT_GIF 0xD013
 #define CB_FORMAT_FILEDESCRIPTORW 0xD015
+/* Second ids for PNG and JPEG, announced under the names Windows applications
+ * look for. A registered format carries one name, and the MIME names that
+ * GNOME Remote Desktop matches mean nothing to Windows. */
+#define CB_FORMAT_PNG_WINDOWS 0xD016
+#define CB_FORMAT_JPEG_WINDOWS 0xD017
 
 static char file_group_descriptorw_name[] = "FileGroupDescriptorW";
+static char png_mime_name[] = "image/png";
+static char jpeg_mime_name[] = "image/jpeg";
+static char png_windows_name[] = "PNG";
+static char jpeg_windows_name[] = "JFIF";
 
 UINT32 remmina_rdp_cliprdr_get_format_from_gdkatom(GdkAtom atom)
 {
@@ -657,6 +666,11 @@ static UINT remmina_rdp_cliprdr_server_format_data_request(CliprdrClientContext 
 	ui->clipboard.clipboard = clipboard;
 	ui->clipboard.type = REMMINA_RDP_UI_CLIPBOARD_GET_DATA;
 	ui->clipboard.format = formatDataRequest->requestedFormatId;
+	/* The Windows-named ids serve the same data as the MIME-named ones */
+	if (ui->clipboard.format == CB_FORMAT_PNG_WINDOWS)
+		ui->clipboard.format = CB_FORMAT_PNG;
+	else if (ui->clipboard.format == CB_FORMAT_JPEG_WINDOWS)
+		ui->clipboard.format = CB_FORMAT_JPEG;
 #if FREERDP_VERSION_MAJOR >= 3
 	if (formatDataRequest->requestedFormatId == CB_FORMAT_FILEDESCRIPTORW) {
 		remmina_rdp_cliprdr_send_local_file_list(clipboard, gp, remmina_rdp_event_queue_ui_sync_retptr(gp, ui));
@@ -1322,7 +1336,8 @@ CLIPRDR_FORMAT_LIST *remmina_rdp_cliprdr_get_client_format_list(RemminaProtocolW
 	}
 	REMMINA_PLUGIN_DEBUG("gp=%p sending to server the following local clipboard content formats", gp);
 	if (result && loccount > 0) {
-		formats = (CLIPRDR_FORMAT *)malloc((loccount + 1) * sizeof(CLIPRDR_FORMAT));
+		/* each target may add a Windows-named twin, plus FileGroupDescriptorW */
+		formats = (CLIPRDR_FORMAT *)malloc((2 * loccount + 1) * sizeof(CLIPRDR_FORMAT));
 		srvcount = 0;
 		for (i = 0; i < loccount; i++) {
 			formatId = remmina_rdp_cliprdr_get_format_from_gdkatom(targets[i]);
@@ -1333,12 +1348,21 @@ CLIPRDR_FORMAT_LIST *remmina_rdp_cliprdr_get_client_format_list(RemminaProtocolW
 				formats[srvcount].formatId = formatId;
 				/* Registered formats are identified by name, not by id */
 				if (formatId == CB_FORMAT_PNG)
-					formats[srvcount].formatName = "image/png";
+					formats[srvcount].formatName = png_mime_name;
 				else if (formatId == CB_FORMAT_JPEG)
-					formats[srvcount].formatName = "image/jpeg";
+					formats[srvcount].formatName = jpeg_mime_name;
 				else
 					formats[srvcount].formatName = NULL;
 				srvcount++;
+				if (formatId == CB_FORMAT_PNG) {
+					formats[srvcount].formatId = CB_FORMAT_PNG_WINDOWS;
+					formats[srvcount].formatName = png_windows_name;
+					srvcount++;
+				} else if (formatId == CB_FORMAT_JPEG) {
+					formats[srvcount].formatId = CB_FORMAT_JPEG_WINDOWS;
+					formats[srvcount].formatName = jpeg_windows_name;
+					srvcount++;
+				}
 			}
 		}
 		if (has_local_files) {
