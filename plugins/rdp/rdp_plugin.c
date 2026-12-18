@@ -1317,7 +1317,6 @@ static void remmina_rdp_main_loop(RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
 	DWORD status;
-	gchar buf[100];
 	rfContext *rfi = GET_PLUGIN_DATA(gp);
 	RemminaFile *remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 	time_t cur_time, time_diff_jitter, time_diff_keypress;
@@ -1348,16 +1347,15 @@ static void remmina_rdp_main_loop(RemminaProtocolWidget *gp)
 		}
 
 		HANDLE handles[MAXIMUM_WAIT_OBJECTS] = {0};
-		DWORD nCount = freerdp_get_event_handles(&rfi->clientContext.context, &handles[0], ARRAYSIZE(handles));
-		if (rfi->event_handle)
-			handles[nCount++] = rfi->event_handle;
-
-		handles[nCount++] = freerdp_abort_event(&rfi->clientContext.context);
-
+		DWORD nCount = freerdp_get_event_handles(&rfi->clientContext.context, &handles[0], ARRAYSIZE(handles) - 2);
 		if (nCount == 0) {
 			fprintf(stderr, "freerdp_get_event_handles failed\n");
 			break;
 		}
+		if (rfi->event_handle)
+			handles[nCount++] = rfi->event_handle;
+
+		handles[nCount++] = freerdp_abort_event(&rfi->clientContext.context);
 
 		status = WaitForMultipleObjects(nCount, handles, FALSE, 100);
 
@@ -1366,12 +1364,12 @@ static void remmina_rdp_main_loop(RemminaProtocolWidget *gp)
 			break;
 		}
 
-		if (rfi->event_handle && WaitForSingleObject(rfi->event_handle, 0) == WAIT_OBJECT_0) {
+		if (!rfi->event_handle || WaitForSingleObject(rfi->event_handle, 0) == WAIT_OBJECT_0) {
+			if (rfi->event_handle)
+				ResetEvent(rfi->event_handle);
 			if (!rf_process_event_queue(gp)) {
 				fprintf(stderr, "Could not process local keyboard/mouse event queue\n");
 				break;
-			}
-			if (read(rfi->event_pipe[0], buf, sizeof(buf))) {
 			}
 		}
 
@@ -3548,24 +3546,15 @@ static RemminaPrefPlugin remmina_rdps =
 	remmina_rdp_settings_new                        // Preferences body function
 };
 
-static char *buildconfig_strstr(const char *bc, const char *option)
+static gboolean buildconfig_has_option(const char *bc, const char *option)
 {
 	TRACE_CALL(__func__);
-
-	char *p, *n;
-
-	p = strcasestr(bc, option);
-	if (p == NULL)
-		return NULL;
-
-	if (p > bc && *(p - 1) > ' ')
-		return NULL;
-
-	n = p + strlen(option);
-	if (*n > ' ')
-		return NULL;
-
-	return p;
+	g_auto(GStrv) options = g_strsplit_set(bc, " \r\n\t", -1);
+	for (guint i = 0; options[i]; i++) {
+		if (g_ascii_strcasecmp(options[i], option) == 0)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 G_MODULE_EXPORT gboolean remmina_plugin_entry(RemminaPluginService *service)
@@ -3604,13 +3593,13 @@ G_MODULE_EXPORT gboolean remmina_plugin_entry(RemminaPluginService *service)
 		return FALSE;
 
 #ifdef WITH_RDP_AUTH_AAD
-	if (!buildconfig_strstr(freerdp_get_build_config(), "WITH_AAD=ON")) {
+	if (!buildconfig_has_option(freerdp_get_build_config(), "WITH_AAD=ON")) {
 		REMMINA_PLUGIN_ERROR("FreeRDP is compiled without AAD authentication support");
 		return FALSE;
 	}
 #endif
 
-	if (buildconfig_strstr(freerdp_get_build_config(), "WITH_GFX_H264=ON")) {
+	if (buildconfig_has_option(freerdp_get_build_config(), "WITH_GFX_H264=ON")) {
 		gfx_h264_available = TRUE;
 		REMMINA_PLUGIN_DEBUG("gfx_h264_available: %d", gfx_h264_available);
 	} else {

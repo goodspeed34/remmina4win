@@ -250,7 +250,7 @@ static void remmina_rdp_settings_grid_load_layout(RemminaPluginRdpsetGrid *grid)
 	layouts = freerdp_keyboard_get_layouts(RDP_KEYBOARD_LAYOUT_TYPE_STANDARD | RDP_KEYBOARD_LAYOUT_TYPE_VARIANT, &layout_count);
 
 	for (DWORD i = 0; i < layout_count; i++) {
-		s = g_strdup_printf("%08X - %s", layouts[i].code, layouts[i].name);
+		s = g_strdup_printf("%08X - %s", (guint)layouts[i].code, layouts[i].name);
 		gtk_list_store_append(grid->keyboard_layout_store, &iter);
 		gtk_list_store_set(grid->keyboard_layout_store, &iter, 0, layouts[i].code, 1, s, -1);
 

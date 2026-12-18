@@ -195,8 +195,8 @@ void remmina_rdp_event_event_push(RemminaProtocolWidget *gp, const RemminaPlugin
 #endif
 		g_async_queue_push(rfi->event_queue, event);
 
-		if (write(rfi->event_pipe[1], "\0", 1)) {
-		}
+		if (rfi->event_handle)
+			SetEvent(rfi->event_handle);
 	}
 }
 
@@ -1016,6 +1016,8 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 			}
 #ifdef GDK_WINDOWING_X11
 			DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
+#elif defined(GDK_WINDOWING_WIN32)
+			DWORD vc = hardware_keycode;
 #else
 			DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
 #endif
@@ -1043,7 +1045,7 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 			 * - The rest as Unicode char
 			 */
 			if (event->keyval >= 0xfe00 ||                                                  // Arrows, Shift, Alt, Fn, num keypad…
-			    event->hardware_keycode == 0x41 ||                                          // Spacebar
+			    event->keyval == GDK_KEY_space ||                                           // Spacebar
 			    unicode_keyval == 0 ||                                                      // Impossible to translate
 			    (event->state & (GDK_MOD1_MASK | GDK_CONTROL_MASK | GDK_SUPER_MASK)) != 0   // A modifier not recognized by gdk_keyval_to_unicode()
 			    ) {
@@ -1055,11 +1057,13 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 				}
 #ifdef GDK_WINDOWING_X11
 				DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_XKB);
+#elif defined(GDK_WINDOWING_WIN32)
+				DWORD vc = hardware_keycode;
 #else
 				DWORD vc = GetVirtualKeyCodeFromKeycode(hardware_keycode, WINPR_KEYCODE_TYPE_EVDEV);
 #endif
 				const DWORD sc = GetVirtualScanCodeFromVirtualKeyCode(vc, keyboard_type); 
-				DWORD scancode = freerdp_keyboard_remap_key(rfi->remap_table, sc);
+				scancode = freerdp_keyboard_remap_key(rfi->remap_table, sc);
 #else
 				scancode = freerdp_keyboard_get_rdp_scancode_from_x11_keycode(event->hardware_keycode);
 #endif
@@ -1133,7 +1137,6 @@ void remmina_rdp_event_init(RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
 	gchar *s;
-	gint flags;
 	rfContext *rfi = GET_PLUGIN_DATA(gp);
 	GtkClipboard *clipboard;
 	RemminaFile *remminafile;
@@ -1225,18 +1228,9 @@ void remmina_rdp_event_init(RemminaProtocolWidget *gp)
 	rfi->ui_queue = g_async_queue_new();
 	pthread_mutex_init(&rfi->ui_queue_mutex, NULL);
 
-	if (pipe(rfi->event_pipe)) {
-		g_print("Error creating pipes.\n");
-		rfi->event_pipe[0] = -1;
-		rfi->event_pipe[1] = -1;
-		rfi->event_handle = NULL;
-	} else {
-		flags = fcntl(rfi->event_pipe[0], F_GETFL, 0);
-		fcntl(rfi->event_pipe[0], F_SETFL, flags | O_NONBLOCK);
-		rfi->event_handle = CreateFileDescriptorEvent(NULL, FALSE, FALSE, rfi->event_pipe[0], WINPR_FD_READ);
-		if (!rfi->event_handle)
-			g_print("CreateFileDescriptorEvent() failed\n");
-	}
+	rfi->event_handle = CreateEvent(NULL, TRUE, FALSE, NULL);
+	if (!rfi->event_handle)
+		g_warning("CreateEvent() failed");
 
 	rfi->object_table = g_hash_table_new_full(NULL, NULL, NULL, g_free);
 
@@ -1360,9 +1354,6 @@ void remmina_rdp_event_uninit(RemminaProtocolWidget *gp)
 		CloseHandle(rfi->event_handle);
 		rfi->event_handle = NULL;
 	}
-
-	close(rfi->event_pipe[0]);
-	close(rfi->event_pipe[1]);
 }
 
 static void remmina_rdp_event_create_cairo_surface(rfContext *rfi)

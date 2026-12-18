@@ -49,6 +49,10 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#ifdef G_OS_WIN32
+#include <io.h>
+#include <windows.h>
+#endif
 
 #define CLIPBOARD_TRANSFER_WAIT_TIME 6
 #define CLIPBOARD_FILE_CHUNK_SIZE (4 * 1024 * 1024)
@@ -282,13 +286,35 @@ static void remmina_rdp_cliprdr_drop_local_files(rfClipboard *clipboard)
 #endif
 }
 
+#ifdef G_OS_WIN32
+static HANDLE remmina_rdp_cliprdr_open_win32_file(const gchar *path, gboolean top_level, DWORD access, BY_HANDLE_FILE_INFORMATION *info)
+{
+	g_autofree gunichar2 *wide_path = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
+	HANDLE handle;
+	DWORD flags = FILE_FLAG_BACKUP_SEMANTICS;
+
+	if (!wide_path)
+		return INVALID_HANDLE_VALUE;
+	if (!top_level)
+		flags |= FILE_FLAG_OPEN_REPARSE_POINT;
+	handle = CreateFileW((LPCWSTR)wide_path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+			     NULL, OPEN_EXISTING, flags, NULL);
+	if (handle != INVALID_HANDLE_VALUE &&
+	    (GetFileType(handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(handle, info))) {
+		CloseHandle(handle);
+		return INVALID_HANDLE_VALUE;
+	}
+	return handle;
+}
+#endif
+
 UINT remmina_rdp_cliprdr_server_file_contents_request(CliprdrClientContext *context, const CLIPRDR_FILE_CONTENTS_REQUEST *fileContentsRequest)
 {
 	TRACE_CALL(__func__);
 	rfClipboard *clipboard = remmina_rdp_cliprdr_clipboard(context);
 	RemminaRdpOutgoingFile *entry;
 	GArray *files = NULL;
-	struct stat st;
+	guint64 file_size;
 	int fd = -1;
 
 	/* MS-RDPECLIP 2.2.5.3: FILECONTENTS_SIZE and FILECONTENTS_RANGE are mutually exclusive */
@@ -307,12 +333,32 @@ UINT remmina_rdp_cliprdr_server_file_contents_request(CliprdrClientContext *cont
 
 	/* one open per request, like client_cliprdr_file.c; below the user's selection never through a symlink */
 	entry = &g_array_index(files, RemminaRdpOutgoingFile, fileContentsRequest->listIndex);
+#ifdef G_OS_WIN32
+	BY_HANDLE_FILE_INFORMATION info;
+	HANDLE handle = remmina_rdp_cliprdr_open_win32_file(entry->abs_path, entry->top_level, GENERIC_READ, &info);
+	if (handle == INVALID_HANDLE_VALUE)
+		goto fail;
+	if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+	    (!entry->top_level && (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))) {
+		CloseHandle(handle);
+		goto fail;
+	}
+	fd = _open_osfhandle((intptr_t)handle, O_RDONLY | O_BINARY | O_NOINHERIT);
+	if (fd < 0) {
+		CloseHandle(handle);
+		goto fail;
+	}
+	file_size = ((guint64)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+#else
+	struct stat st;
 	fd = open(entry->abs_path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | (entry->top_level ? 0 : O_NOFOLLOW));
 	if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
 		goto fail;
+	file_size = st.st_size;
+#endif
 
 	if (fileContentsRequest->dwFlags & FILECONTENTS_SIZE) {
-		guint64 sizeLe = GUINT64_TO_LE((guint64)st.st_size);
+		guint64 sizeLe = GUINT64_TO_LE(file_size);
 		close(fd);
 		remmina_rdp_cliprdr_send_file_contents_response(context, fileContentsRequest->streamId, (BYTE *)&sizeLe, 8, TRUE);
 		return CHANNEL_RC_OK;
@@ -326,8 +372,16 @@ UINT remmina_rdp_cliprdr_server_file_contents_request(CliprdrClientContext *cont
 		ssize_t r = 0;
 
 		if (buf && offset <= G_MAXINT64) {
+#ifdef G_OS_WIN32
+			if (_lseeki64(fd, offset, SEEK_SET) < 0)
+				r = -1;
+			else
+				while (got < toRead && (r = read(fd, buf + got, (unsigned int)(toRead - got))) > 0)
+					got += (size_t)r;
+#else
 			while (got < toRead && (r = pread(fd, buf + got, toRead - got, (off_t)(offset + got))) > 0)
 				got += (size_t)r;
+#endif
 			if (r >= 0) {
 				close(fd);
 				remmina_rdp_cliprdr_send_file_contents_response(context, fileContentsRequest->streamId, buf, (UINT32)got, TRUE);
@@ -782,7 +836,7 @@ static UINT remmina_rdp_cliprdr_server_format_data_response(CliprdrClientContext
 
 			memcpy(&bi, data, sizeof(bi));
 			if (bi.biSize < sizeof(BITMAPINFOHEADER) || bi.biSize > size) {
-				g_warning("[RDP] rdp_cliprdr: invalid DIB biSize (%u) for payload size (%zu)", bi.biSize, size);
+				g_warning("[RDP] rdp_cliprdr: invalid DIB biSize (%u) for payload size (%zu)", (guint)bi.biSize, size);
 				break;
 			}
 
@@ -1159,22 +1213,36 @@ static gunichar2 *remmina_rdp_cliprdr_outgoing_wire_name(wClipboardDelegate *del
  * and the 259-unit name limit bounds the depth. */
 static gboolean remmina_rdp_cliprdr_walk_outgoing(GArray *out, wClipboardDelegate *delegate, const gchar *abs_path, const gchar *rel_path, gboolean top_level)
 {
-	struct stat st;
 	RemminaRdpOutgoingFile entry = { 0 };
 	gboolean ok = TRUE;
 
+#ifdef G_OS_WIN32
+	BY_HANDLE_FILE_INFORMATION info;
+	HANDLE handle = remmina_rdp_cliprdr_open_win32_file(abs_path, top_level, FILE_READ_ATTRIBUTES, &info);
+	if (handle == INVALID_HANDLE_VALUE)
+		return FALSE;
+	CloseHandle(handle);
+	if (!top_level && (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+		return TRUE;
+	entry.is_directory = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+	entry.size = entry.is_directory ? 0 : ((guint64)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+	entry.mtime = (gint64)((((guint64)info.ftLastWriteTime.dwHighDateTime << 32) |
+			    info.ftLastWriteTime.dwLowDateTime) / 10000000) - 11644473600LL;
+#else
+	struct stat st;
 	if ((top_level ? stat(abs_path, &st) : lstat(abs_path, &st)) != 0)
 		return FALSE;
 	if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))
 		return !top_level;	/* nested symlinks, FIFOs, devices, sockets are skipped */
+	entry.is_directory = S_ISDIR(st.st_mode);
+	entry.size = entry.is_directory ? 0 : (guint64)st.st_size;
+	entry.mtime = (gint64)st.st_mtime;
+#endif
 	if (!(entry.wire_name = remmina_rdp_cliprdr_outgoing_wire_name(delegate, rel_path, &entry.wire_len)))
 		return FALSE;
 
 	entry.abs_path = g_strdup(abs_path);
-	entry.is_directory = S_ISDIR(st.st_mode);
 	entry.top_level = top_level;
-	entry.size = entry.is_directory ? 0 : (guint64)st.st_size;
-	entry.mtime = (gint64)st.st_mtime;
 	g_array_append_val(out, entry);
 
 	if (entry.is_directory) {
