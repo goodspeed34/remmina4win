@@ -2094,11 +2094,12 @@ remmina_ssh_init_from_file(RemminaSSH *ssh, RemminaFile *remminafile, gboolean i
 		REMMINA_DEBUG("server:port = %s, server = %s, port = %d", server, ssh->server, ssh->port);
 	}
 
-	if (ssh->server[0] == '\0') {
+	if (ssh->server == NULL || ssh->server[0] == '\0') {
 		g_free(ssh->server);
+		ssh->server = NULL;
 		// ???
 		REMMINA_DEBUG("Calling remmina_public_get_server_port");
-		remmina_public_get_server_port(server, 0, &ssh->server, NULL);
+		remmina_public_get_server_port(server, 0, &ssh->server, &ssh->port);
 	}
 
 	REMMINA_DEBUG("Initialized SSH struct from file with ssh->server = %s and SSH->port = %d", ssh->server, ssh->port);
