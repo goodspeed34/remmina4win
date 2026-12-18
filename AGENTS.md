@@ -28,7 +28,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DCMAKE_INSTALL_PREFIX="$(pwd)/build/stage"
 cmake --build build
 cmake --install build
-./build/stage/bin/remmina.exe --full-version
+./build/stage/bin/remmina-cli.exe --full-version
 ./build/stage/bin/remmina.exe
 ```
 

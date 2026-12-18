@@ -168,6 +168,9 @@ compile_gresources(
 
 add_custom_target(resource DEPENDS ${RESOURCE_FILE})
 add_executable(remmina ${REMMINA_SRCS} ${RESOURCE_FILE})
+if(WIN32)
+  set_target_properties(remmina PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 add_dependencies(remmina resource)
 target_link_libraries(remmina ${GTK_LIBRARIES})
 if(UNIX)
@@ -295,6 +298,14 @@ if(UNIX)
 endif()
 
 install(TARGETS remmina DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(WIN32)
+  get_target_property(REMMINA_CLI_SRCS remmina SOURCES)
+  get_target_property(REMMINA_CLI_LIBRARIES remmina LINK_LIBRARIES)
+  add_executable(remmina-cli ${REMMINA_CLI_SRCS})
+  add_dependencies(remmina-cli resource)
+  target_link_libraries(remmina-cli ${REMMINA_CLI_LIBRARIES})
+  install(TARGETS remmina-cli DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 install(
   DIRECTORY include/remmina/
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/remmina

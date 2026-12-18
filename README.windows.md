@@ -20,16 +20,16 @@ The script builds to `build/mingw64-release/`, stages the application and its ru
 
 ## Run
 
-Extract the ZIP and launch `bin/remmina.exe`. Keep the `bin`, `lib`, and `share` directories together. MSYS2 is needed for building, while the staged application includes its native runtime dependencies.
+Extract the ZIP and launch `bin/remmina.exe` to open the graphical application without a console. Keep the `bin`, `lib`, and `share` directories together. MSYS2 is needed for building, while the staged application includes its native runtime dependencies.
 
 To check that both protocol plugins have loaded, run the following from the extracted directory in PowerShell.
 
 ```powershell
-.\bin\remmina.exe --full-version
+.\bin\remmina-cli.exe --full-version
 ```
 
-The output should list `RDP` and `VNC` protocol plugins and the Git revision. Configure connections using the normal profile editor or quick-connect bar.
+The output should list `RDP` and `VNC` protocol plugins and the Git revision. Use `remmina-cli.exe` for terminal commands and scripting. Configure connections using the normal profile editor or quick-connect bar.
 
 ## Validation
 
-For a development build, use CMake with `-DCMAKE_BUILD_TYPE=Debug`, `-DWITH_FREERDP3=ON`, and a separate install prefix. Enable `-DWITH_WINDOWS_TESTS=ON` and run `ctest --test-dir build/mingw64 --output-on-failure` to check the credential backend. Test connections to RDP and VNC servers, including authentication, rendering, keyboard and mouse events, clipboard operations and clean disconnection. On Windows, use TCP server addresses for the VNC plugin.
+For a development build, use CMake with `-DCMAKE_BUILD_TYPE=Debug`, `-DWITH_FREERDP3=ON`, and a separate install prefix. Enable `-DWITH_WINDOWS_TESTS=ON` and run `ctest --test-dir build/mingw64 --output-on-failure` to check the credential backend and executable subsystems. Test connections to RDP and VNC servers, including authentication, rendering, keyboard and mouse events, clipboard operations and clean disconnection. On Windows, use TCP server addresses for the VNC plugin.
