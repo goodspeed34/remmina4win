@@ -12,7 +12,7 @@ prefix=${MINGW_PREFIX:-/mingw64}
 build_dir=${1:-build/mingw64-release}
 stage_dir=${2:-build/windows-x64}
 
-if [[ -e $stage_dir || -e $stage_dir.zip ]]; then
+if [[ -e $stage_dir || -e $stage_dir.zip || -e $stage_dir-setup.exe ]]; then
     echo "Choose a new staging directory: $stage_dir already exists." >&2
     exit 1
 fi
@@ -26,9 +26,10 @@ cmake -S "$source_dir" -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$(cygpath -m "$prefix")" \
     -DCMAKE_INSTALL_PREFIX="$(cygpath -m "$stage_dir")" \
-    -DWITH_FREERDP3=ON -DWITH_LIBVNCSERVER=ON
+    -DWITH_FREERDP3=ON -DWITH_LIBVNCSERVER=ON \
+    -DWITH_SSE2=ON -DWITH_TRACE_CALLS=OFF -DWITH_WINDOWS_TESTS=OFF
 cmake --build "$build_dir" --parallel "${JOBS:-4}"
-cmake --install "$build_dir"
+cmake --install "$build_dir" --component Unspecified --strip
 
 pixbuf_dir=lib/gdk-pixbuf-2.0/2.10.0
 mkdir -p "$stage_dir/$pixbuf_dir/loaders" "$stage_dir/share/icons" "$stage_dir/share/glib-2.0"
@@ -83,6 +84,7 @@ cp COPYING LICENSE LICENSE.OpenSSL AUTHORS README.windows.md "$stage_dir/"
 {
     git rev-parse HEAD
     gcc --version | sed -n '1p'
+    sed -n 's/^CMAKE_C_FLAGS_RELEASE:STRING=/Release C flags: /p' "$build_dir/CMakeCache.txt"
     for library in gtk+-3.0 freerdp3 libvncclient; do
         printf '%s %s\n' "$library" "$(pkg-config --modversion "$library")"
     done
@@ -90,3 +92,9 @@ cp COPYING LICENSE LICENSE.OpenSSL AUTHORS README.windows.md "$stage_dir/"
 
 cd "$(dirname "$stage_dir")"
 cmake -E tar cf "$(basename "$stage_dir").zip" --format=zip "$(basename "$stage_dir")"
+
+if command -v "${MAKENSIS:-makensis}" >/dev/null 2>&1; then
+    "$source_dir/scripts/build-windows-installer.sh" "$build_dir" "$stage_dir"
+else
+    echo 'Install mingw-w64-x86_64-nsis to also generate the Windows installer.'
+fi

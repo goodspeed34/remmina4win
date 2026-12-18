@@ -7,7 +7,7 @@ The native 64-bit Windows build uses GTK3, FreeRDP 3 and LibVNCClient. RDP and V
 Open the MSYS2 **MINGW64** shell and install the following packages.
 
 ```sh
-pacman -S --needed mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,gtk3,freerdp,libvncserver,libsodium,json-glib,curl,gettext-tools,libgcrypt,openssl,pcre2}
+pacman -S --needed mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,gtk3,freerdp,libvncserver,libsodium,json-glib,curl,gettext-tools,libgcrypt,openssl,pcre2,python,nsis}
 ```
 
 From the Remmina source directory, run the release build and staging script.
@@ -16,11 +16,13 @@ From the Remmina source directory, run the release build and staging script.
 bash scripts/build-windows.sh
 ```
 
-The script builds to `build/mingw64-release/`, stages the application and its runtime DLLs in `build/windows-x64/`, and creates `build/windows-x64.zip`. It also accepts separate build and staging directory arguments. Use a new staging directory for each package.
+The script builds to `build/mingw64-release/`, stages the stripped Release application and its runtime DLLs in `build/windows-x64/`, and creates `build/windows-x64.zip` and, if NSIS is installed, `build/windows-x64-setup.exe`. It retains the runtime dependency closure, including FreeRDP's video codecs. It also accepts separate build and staging directory arguments. Use a new staging directory for each package.
 
 ## Run
 
-Extract the ZIP and launch `bin/remmina.exe` to open the graphical application without a console. Keep the `bin`, `lib`, and `share` directories together. MSYS2 is needed for building, while the staged application includes its native runtime dependencies.
+Run the installer on 64-bit Windows 10 or later. It installs for the current user, adds Start menu shortcuts and registers Remmina as an Open With option for connection files. The optional NTFS compression component uses Windows XPRESS4K compression for application binaries and plugins. Uninstalling or upgrading preserves saved connection profiles and credentials.
+
+For portable use, extract the ZIP and launch `bin/remmina.exe` to open the graphical application without a console. Keep the `bin`, `lib`, and `share` directories together. Both packages include their native runtime dependencies and require no MSYS2 installation on the target computer.
 
 To check that both protocol plugins have loaded, run the following from the extracted directory in PowerShell.
 
