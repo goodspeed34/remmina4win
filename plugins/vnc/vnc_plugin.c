@@ -37,6 +37,7 @@
 
 #include <gmodule.h>
 #include "vnc_plugin.h"
+#include "src/remmina_paths.h"
 #include <rfb/rfbclient.h>
 #ifdef G_OS_WIN32
 #include <gio/gnetworking.h>
@@ -2330,7 +2331,8 @@ gboolean remmina_plugin_entry(RemminaPluginService *service)
 	TRACE_CALL(__func__);
 	remmina_plugin_service = service;
 
-	bindtextdomain(GETTEXT_PACKAGE, REMMINA_RUNTIME_LOCALEDIR);
+	g_autofree gchar *locale_dir = remmina_get_runtime_path(REMMINA_RUNTIME_LOCALEDIR);
+	bindtextdomain(GETTEXT_PACKAGE, locale_dir);
 	bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
 
 	if (!service->register_plugin((RemminaPlugin *)&remmina_plugin_vnc))

@@ -20,7 +20,7 @@ Use the upstream directory layout after importing the source.
 
 Run commands in the MSYS2 MINGW64 shell with `/mingw64` dependencies (`mingw-w64-x86_64-*` packages). Install the GCC toolchain, CMake, Ninja, GTK3, FreeRDP 3, LibVNCServer, and other dependencies discovered by CMake.
 
-Use this target workflow once the Windows build is enabled.
+Use this development workflow.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
@@ -32,7 +32,7 @@ cmake --install build
 ./build/stage/bin/remmina.exe
 ```
 
-Confirm configuration and runtime plugin discovery both include RDP and VNC. Keep the build reproducible and generated artifacts out of Git.
+Confirm RDP and VNC load. Run `bash scripts/build-windows.sh` for a release ZIP. Keep generated artifacts out of Git.
 
 ## Coding Style
 
@@ -40,7 +40,7 @@ Follow upstream `.uncrustify-remmina.cfg` and neighboring code. Use eight-column
 
 ## Testing
 
-Upstream CI primarily validates compilation. The inspected baseline has no dedicated test suite or coverage threshold. Build cleanly on Windows and verify existing Unix builds. Smoke-test startup, profile persistence, RDP and VNC authentication, rendering, input, clipboard, disconnect, and reconnection against real servers. Add focused regression checks where practical. Record the environments and results.
+Build cleanly on Windows and verify existing Unix builds. Enable `-DWITH_WINDOWS_TESTS=ON` and run `ctest --test-dir build --output-on-failure`. Smoke-test startup, profile persistence, RDP and VNC authentication, rendering, input, clipboard, disconnect, and reconnection against servers. Record the environments and results.
 
 ## Git and Merge Requests
 

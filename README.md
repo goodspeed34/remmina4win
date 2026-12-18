@@ -19,6 +19,8 @@
 [How to install Remmina](https://remmina.org/how-to-install-remmina/),
 editable on [the wiki](https://gitlab.com/Remmina/Remmina/-/wikis/home).
 
+For native Windows builds, see [Remmina for Windows (MINGW64)](README.windows.md).
+
 ### Configuration
 
 Set up everything from the graphical interface, or from $HOME/.config/remmina

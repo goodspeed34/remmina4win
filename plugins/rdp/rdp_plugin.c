@@ -40,6 +40,7 @@
 
 #include "remmina/plugin.h"
 #include "rdp_plugin.h"
+#include "src/remmina_paths.h"
 #include "rdp_event.h"
 #include "rdp_graphics.h"
 #include "rdp_file.h"
@@ -3577,7 +3578,8 @@ G_MODULE_EXPORT gboolean remmina_plugin_entry(RemminaPluginService *service)
 		return FALSE;
 	}
 
-	bindtextdomain(GETTEXT_PACKAGE, REMMINA_RUNTIME_LOCALEDIR);
+	g_autofree gchar *locale_dir = remmina_get_runtime_path(REMMINA_RUNTIME_LOCALEDIR);
+	bindtextdomain(GETTEXT_PACKAGE, locale_dir);
 	bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
 
 	if (!service->register_plugin((RemminaPlugin *)&remmina_rdp))

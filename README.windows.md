@@ -1,0 +1,35 @@
+# Remmina for Windows (MINGW64)
+
+The native 64-bit Windows build uses GTK3, FreeRDP 3 and LibVNCClient. RDP and VNC are the required protocol plugins. Saved credentials use Windows Credential Manager when available. SSH tunneling, SFTP, VTE, EXEC, and Linux desktop integrations are currently unavailable in the default Windows build.
+
+## Build
+
+Open the MSYS2 **MINGW64** shell and install the following packages.
+
+```sh
+pacman -S --needed mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,gtk3,freerdp,libvncserver,libsodium,json-glib,curl,gettext-tools,libgcrypt,openssl,pcre2}
+```
+
+From the Remmina source directory, run the release build and staging script.
+
+```sh
+bash scripts/build-windows.sh
+```
+
+The script builds to `build/mingw64-release/`, stages the application and its runtime DLLs in `build/windows-x64/`, and creates `build/windows-x64.zip`. It also accepts separate build and staging directory arguments. Use a new staging directory for each package.
+
+## Run
+
+Extract the ZIP and launch `bin/remmina.exe`. Keep the `bin`, `lib`, and `share` directories together. MSYS2 is needed for building, while the staged application includes its native runtime dependencies.
+
+To check that both protocol plugins have loaded, run the following from the extracted directory in PowerShell.
+
+```powershell
+.\bin\remmina.exe --full-version
+```
+
+The output should list `RDP` and `VNC` protocol plugins and the Git revision. Configure connections using the normal profile editor or quick-connect bar.
+
+## Validation
+
+For a development build, use CMake with `-DCMAKE_BUILD_TYPE=Debug`, `-DWITH_FREERDP3=ON`, and a separate install prefix. Enable `-DWITH_WINDOWS_TESTS=ON` and run `ctest --test-dir build/mingw64 --output-on-failure` to check the credential backend. Test connections to RDP and VNC servers, including authentication, rendering, keyboard and mouse events, clipboard operations and clean disconnection. On Windows, use TCP server addresses for the VNC plugin.

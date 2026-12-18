@@ -58,6 +58,7 @@
 #include "remmina_file_manager.h"
 #include "remmina_icon.h"
 #include "remmina_log.h"
+#include "remmina_paths.h"
 #include "remmina_main.h"
 #include "remmina_masterthread_exec.h"
 #include "remmina_plugin_manager.h"
@@ -330,8 +331,9 @@ static void remmina_on_startup(GApplication *app)
 	g_unix_signal_add(SIGTERM, remmina_sigint_cb, NULL);
 #endif
 
-	gtk_icon_theme_append_search_path(gtk_icon_theme_get_default(),
-					  REMMINA_RUNTIME_DATADIR G_DIR_SEPARATOR_S "icons");
+	g_autofree gchar *data_dir = remmina_get_runtime_path(REMMINA_RUNTIME_DATADIR);
+	g_autofree gchar *icons_dir = g_build_filename(data_dir, "icons", NULL);
+	gtk_icon_theme_append_search_path(gtk_icon_theme_get_default(), icons_dir);
 	g_application_hold(app);
 	remmina_info_schedule();
 
@@ -401,6 +403,18 @@ int main(int argc, char *argv[])
 	const gchar *app_id;
 	int status;
 
+#ifdef G_OS_WIN32
+	g_autofree gchar *install_dir = g_win32_get_package_installation_directory_of_module(NULL);
+	if (install_dir) {
+		g_autofree gchar *modules_dir = g_build_filename(install_dir, "lib", "ossl-modules", NULL);
+		g_autofree gchar *ca_file = g_build_filename(install_dir, "etc", "ssl", "cert.pem", NULL);
+		if (g_file_test(modules_dir, G_FILE_TEST_IS_DIR))
+			g_setenv("OPENSSL_MODULES", modules_dir, FALSE);
+		if (g_file_test(ca_file, G_FILE_TEST_IS_REGULAR))
+			g_setenv("SSL_CERT_FILE", ca_file, FALSE);
+	}
+#endif
+
 	// Remmina does not need the default arena number (CPU cores x 8), 2 seem optimal for us
 #ifdef HAVE_MALLOPT
 	if (!g_getenv("MALLOC_ARENA_MAX"))
@@ -438,7 +452,8 @@ int main(int argc, char *argv[])
 
 	remmina_masterthread_exec_save_main_thread_id();
 
-	bindtextdomain(GETTEXT_PACKAGE, REMMINA_RUNTIME_LOCALEDIR);
+	g_autofree gchar *locale_dir = remmina_get_runtime_path(REMMINA_RUNTIME_LOCALEDIR);
+	bindtextdomain(GETTEXT_PACKAGE, locale_dir);
 	bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
 	textdomain(GETTEXT_PACKAGE);
 

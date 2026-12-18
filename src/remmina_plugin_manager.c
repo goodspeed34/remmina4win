@@ -48,6 +48,7 @@
 #include <gdk/gdkwayland.h>
 #endif
 #include "remmina_public.h"
+#include "remmina_paths.h"
 #include "remmina_main.h"
 #include "remmina_file_manager.h"
 #include "remmina_pref.h"
@@ -520,7 +521,8 @@ void remmina_plugin_manager_init(void)
 		array_size += 1;
 		
 	}
-	g_ptr_array_add(plugin_dirs, REMMINA_RUNTIME_PLUGINDIR);
+	g_autofree gchar *plugin_dir = remmina_get_runtime_path(REMMINA_RUNTIME_PLUGINDIR);
+	g_ptr_array_add(plugin_dirs, plugin_dir);
 	remmina_plugin_manager_load_plugins(plugin_dirs, array_size, FALSE);
 
 

@@ -1990,6 +1990,10 @@ GtkWidget *remmina_main_new(void)
 	gtk_widget_insert_action_group(GTK_WIDGET(remminamain->window), "app", G_ACTION_GROUP(actions));
 	g_action_map_add_action_entries(G_ACTION_MAP(actions), main_actions, G_N_ELEMENTS(main_actions), remminamain->window);
 	gtk_widget_insert_action_group(GTK_WIDGET(remminamain->window), "main", G_ACTION_GROUP(actions));
+#ifdef G_OS_WIN32
+	g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(actions), "default")), FALSE);
+	g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(actions), "exttools")), FALSE);
+#endif
 	g_object_unref(actions);
 	/* Accelerators */
 	accel_group = gtk_accel_group_new();

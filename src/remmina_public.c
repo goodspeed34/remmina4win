@@ -59,6 +59,7 @@
 #include <gdk/gdkwayland.h>
 #endif
 #include "remmina_public.h"
+#include "remmina_paths.h"
 #include "remmina_utils.h"
 #include "remmina/remmina_trace_calls.h"
 
@@ -562,7 +563,8 @@ GtkBuilder* remmina_public_gtk_builder_new_from_file(gchar *filename)
 {
 	TRACE_CALL(__func__);
 	GError *err = NULL;
-	gchar *ui_path = g_strconcat(REMMINA_RUNTIME_UIDIR, G_DIR_SEPARATOR_S, filename, NULL);
+	g_autofree gchar *ui_dir = remmina_get_runtime_path(REMMINA_RUNTIME_UIDIR);
+	gchar *ui_path = g_build_filename(ui_dir, filename, NULL);
 	GtkBuilder *builder = gtk_builder_new();
 	gtk_builder_add_from_file(builder, ui_path, &err);
 	if (err != NULL) {

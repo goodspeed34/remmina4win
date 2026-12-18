@@ -83,6 +83,7 @@ list(
   "remmina_ext_exec.h"
   "remmina_passwd.c"
   "remmina_passwd.h"
+  "remmina_paths.h"
   "remmina_pref.c"
   "remmina_pref_dialog.c"
   "remmina_pref_dialog.h"
