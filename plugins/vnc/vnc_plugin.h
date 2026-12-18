@@ -34,6 +34,7 @@
 
 #pragma once
 #include "common/remmina_plugin.h"
+#include <rfb/rfbclient.h>
 
 #ifndef __PLUGIN_CONFIG_H
 #define __PLUGIN_CONFIG_H
@@ -102,7 +103,7 @@ typedef struct _RemminaPluginVncData {
 	guint			queuecursor_handler;
 
 	gpointer		client;
-	gint			listen_sock;
+	rfbSocket		listen_sock;
 
 	gint			button_mask;
 
@@ -110,7 +111,7 @@ typedef struct _RemminaPluginVncData {
 
 	pthread_mutex_t		vnc_event_queue_mutex;
 	GQueue *		vnc_event_queue;
-	gint			vnc_event_pipe[2];
+	rfbSocket		vnc_event_pipe[2];
 
 	pthread_t		thread;
 	pthread_mutex_t		buffer_mutex;

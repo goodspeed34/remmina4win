@@ -38,6 +38,9 @@
 #include <gmodule.h>
 #include "vnc_plugin.h"
 #include <rfb/rfbclient.h>
+#ifdef G_OS_WIN32
+#include <gio/gnetworking.h>
+#endif
 #ifdef HAVE_MALLOC_TRIM
 #include <malloc.h>
 #endif
@@ -61,6 +64,52 @@
 #define GET_PLUGIN_DATA(gp) (RemminaPluginVncData *)g_object_get_data(G_OBJECT(gp), "plugin-data")
 
 static RemminaPluginService *remmina_plugin_service = NULL;
+
+static gboolean remmina_plugin_vnc_init_event_pipe(rfbSocket pipefd[2])
+{
+	pipefd[0] = pipefd[1] = RFB_INVALID_SOCKET;
+#ifdef G_OS_WIN32
+	rfbSocket listener = RFB_INVALID_SOCKET;
+	struct sockaddr_in addr = { 0 };
+	int addrlen = sizeof(addr);
+	gboolean success = FALSE;
+
+	g_networking_init();
+	listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	if (listener == RFB_INVALID_SOCKET)
+		goto out;
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if (bind(listener, (struct sockaddr *)&addr, addrlen) == SOCKET_ERROR ||
+	    listen(listener, 1) == SOCKET_ERROR ||
+	    getsockname(listener, (struct sockaddr *)&addr, &addrlen) == SOCKET_ERROR)
+		goto out;
+	pipefd[1] = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	if (pipefd[1] == RFB_INVALID_SOCKET ||
+	    connect(pipefd[1], (struct sockaddr *)&addr, addrlen) == SOCKET_ERROR)
+		goto out;
+	pipefd[0] = accept(listener, NULL, NULL);
+	if (pipefd[0] != RFB_INVALID_SOCKET &&
+	    SetNonBlocking(pipefd[0]) && SetNonBlocking(pipefd[1]))
+		success = TRUE;
+out:
+	rfbCloseSocket(listener);
+	if (!success) {
+		rfbCloseSocket(pipefd[0]);
+		rfbCloseSocket(pipefd[1]);
+	}
+	return success;
+#else
+	if (pipe(pipefd) == 0) {
+		if (fcntl(pipefd[0], F_SETFL, O_NONBLOCK) == 0 &&
+		    fcntl(pipefd[1], F_SETFL, O_NONBLOCK) == 0)
+			return TRUE;
+		rfbCloseSocket(pipefd[0]);
+		rfbCloseSocket(pipefd[1]);
+	}
+	return FALSE;
+#endif
+}
 
 static int dot_cursor_x_hot = 2;
 static int dot_cursor_y_hot = 2;
@@ -169,9 +218,12 @@ static void remmina_plugin_vnc_event_push(RemminaProtocolWidget *gp, gint event_
 	g_queue_push_tail(gpdata->vnc_event_queue, event);
 	pthread_mutex_unlock(&gpdata->vnc_event_queue_mutex);
 
-	if (write(gpdata->vnc_event_pipe[1], "\0", 1)) {
-		/* Ignore */
-	}
+#ifdef G_OS_WIN32
+	send(gpdata->vnc_event_pipe[1], "\0", 1, 0);
+#else
+	if (write(gpdata->vnc_event_pipe[1], "\0", 1) < 0 && errno != EAGAIN)
+		g_debug("VNC event notification failed: %s", g_strerror(errno));
+#endif
 }
 
 static void remmina_plugin_vnc_event_free(RemminaPluginVncEvent *event)
@@ -336,6 +388,13 @@ static void remmina_plugin_vnc_process_vnc_event(RemminaProtocolWidget *gp)
 	gchar buf[100];
 
 	cl = (rfbClient *)gpdata->client;
+#ifdef G_OS_WIN32
+	while (recv(gpdata->vnc_event_pipe[0], buf, sizeof(buf), 0) > 0)
+		;
+#else
+	while (read(gpdata->vnc_event_pipe[0], buf, sizeof(buf)) > 0)
+		;
+#endif
 	while ((event = remmina_plugin_vnc_event_queue_pop_head(gpdata)) != NULL) {
 		if (cl) {
 			switch (event->event_type) {
@@ -368,9 +427,6 @@ static void remmina_plugin_vnc_process_vnc_event(RemminaProtocolWidget *gp)
 			}
 		}
 		remmina_plugin_vnc_event_free(event);
-	}
-	if (read(gpdata->vnc_event_pipe[0], buf, sizeof(buf))) {
-		/* Ignore */
 	}
 }
 
@@ -1090,7 +1146,7 @@ static gboolean remmina_plugin_vnc_incoming_connection(RemminaProtocolWidget *gp
 	 * change with ListenAtTcpPortAndAddress
 	 */
 	gpdata->listen_sock = ListenAtTcpPort(cl->listenPort);
-	if (gpdata->listen_sock < 0)
+	if (gpdata->listen_sock == RFB_INVALID_SOCKET)
 		return FALSE;
 
 	remmina_plugin_service->protocol_plugin_init_show_listen(gp, cl->listenPort);
@@ -1098,24 +1154,16 @@ static gboolean remmina_plugin_vnc_incoming_connection(RemminaProtocolWidget *gp
 	remmina_plugin_service->protocol_plugin_start_reverse_tunnel(gp, cl->listenPort);
 
 	FD_ZERO(&fds);
-	if (gpdata->listen_sock >= 0)
-		FD_SET(gpdata->listen_sock, &fds);
+	FD_SET(gpdata->listen_sock, &fds);
 
-	select(gpdata->listen_sock + 1, &fds, NULL, NULL, NULL);
-
-	if (!FD_ISSET(gpdata->listen_sock, &fds)) {
-		close(gpdata->listen_sock);
-		gpdata->listen_sock = -1;
+	if (select((int)(gpdata->listen_sock + 1), &fds, NULL, NULL, NULL) <= 0) {
+		rfbCloseSocket(gpdata->listen_sock);
 		return FALSE;
 	}
 
-	if (FD_ISSET(gpdata->listen_sock, &fds))
-		cl->sock = AcceptTcpConnection(gpdata->listen_sock);
-	if (cl->sock >= 0) {
-		close(gpdata->listen_sock);
-		gpdata->listen_sock = -1;
-	}
-	if (cl->sock < 0 || !SetNonBlocking(cl->sock))
+	cl->sock = AcceptTcpConnection(gpdata->listen_sock);
+	rfbCloseSocket(gpdata->listen_sock);
+	if (cl->sock == RFB_INVALID_SOCKET || !SetNonBlocking(cl->sock))
 		return FALSE;
 
 	return TRUE;
@@ -1153,7 +1201,7 @@ static gboolean remmina_plugin_vnc_main_loop(RemminaProtocolWidget *gp)
 	FD_ZERO(&fds);
 	FD_SET(cl->sock, &fds);
 	FD_SET(gpdata->vnc_event_pipe[0], &fds);
-	ret = select(MAX(cl->sock, gpdata->vnc_event_pipe[0]) + 1, &fds, NULL, NULL, &timeout);
+	ret = select((int)(MAX(cl->sock, gpdata->vnc_event_pipe[0]) + 1), &fds, NULL, NULL, &timeout);
 
 	/* Sometimes it returns <0 when opening a modal dialog in other window. Absolutely weird */
 	/* So we continue looping anyway */
@@ -1189,7 +1237,9 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 	rfbClient *cl = NULL;
 	gchar *host;
 	gchar *s = NULL;
+#if defined(HAVE_NETINET_TCP_H) || defined(G_OS_WIN32)
 	gint optval;
+#endif
 	
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 	gpdata->running = TRUE;
@@ -1332,11 +1382,11 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 		}
 
 		if (rfbInitClient(cl, NULL, NULL)) {
-			if (cl->sock) {
-#ifdef HAVE_NETINET_TCP_H
+			if (cl->sock != RFB_INVALID_SOCKET) {
+#if defined(HAVE_NETINET_TCP_H) || defined(G_OS_WIN32)
 				// SO_KEEPALIVE = good connection should not be closed due to inactivity
 				optval = 1;
-				if (setsockopt(cl->sock, SOL_SOCKET, SO_KEEPALIVE, &optval, sizeof(optval)) < 0) {
+				if (setsockopt(cl->sock, SOL_SOCKET, SO_KEEPALIVE, (const char *)&optval, sizeof(optval)) < 0) {
 					REMMINA_PLUGIN_DEBUG("TCP KeepAlive not set");
 				}
 				else {
@@ -1344,7 +1394,7 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 				}
 #ifdef TCP_USER_TIMEOUT
 				optval = remmina_plugin_service->file_get_int(remminafile, "vnc_timeout", 60) * 1000;
-				if (setsockopt(cl->sock, IPPROTO_TCP, TCP_USER_TIMEOUT, &optval, sizeof(optval)) < 0) {
+				if (setsockopt(cl->sock, IPPROTO_TCP, TCP_USER_TIMEOUT, (const char *)&optval, sizeof(optval)) < 0) {
 					REMMINA_PLUGIN_DEBUG("TCP_USER_TIMEOUT not set");
 				}
 				else {
@@ -1738,6 +1788,11 @@ static gboolean remmina_plugin_vnc_open_connection(RemminaProtocolWidget *gp)
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 
 	gpdata->connected = TRUE;
+	if (gpdata->vnc_event_pipe[0] == RFB_INVALID_SOCKET) {
+		remmina_plugin_service->protocol_plugin_set_error(gp, _("Could not initialize VNC event notification"));
+		gpdata->connected = FALSE;
+		return FALSE;
+	}
 	gchar *server;
 	gint port;
 	const gchar* raw_server;
@@ -1823,8 +1878,7 @@ static gboolean remmina_plugin_vnc_close_connection_timeout(RemminaProtocolWidge
 		g_source_remove(gpdata->queuedraw_handler);
 		gpdata->queuedraw_handler = 0;
 	}
-	if (gpdata->listen_sock >= 0)
-		close(gpdata->listen_sock);
+	rfbCloseSocket(gpdata->listen_sock);
 	if (gpdata->client) {
 		rfbClientCleanup((rfbClient *)gpdata->client);
 		gpdata->client = NULL;
@@ -1842,8 +1896,8 @@ static gboolean remmina_plugin_vnc_close_connection_timeout(RemminaProtocolWidge
 	remmina_plugin_vnc_event_free_all(gp);
 	g_queue_free(gpdata->vnc_event_queue);
 	pthread_mutex_destroy(&gpdata->vnc_event_queue_mutex);
-	close(gpdata->vnc_event_pipe[0]);
-	close(gpdata->vnc_event_pipe[1]);
+	rfbCloseSocket(gpdata->vnc_event_pipe[0]);
+	rfbCloseSocket(gpdata->vnc_event_pipe[1]);
 
 
 	pthread_mutex_destroy(&gpdata->buffer_mutex);
@@ -2016,7 +2070,6 @@ static void remmina_plugin_vnc_init(RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
 	RemminaPluginVncData *gpdata;
-	gint flags;
 	gdouble aspect_ratio;
 
 	gpdata = g_new0(RemminaPluginVncData, 1);
@@ -2064,17 +2117,11 @@ static void remmina_plugin_vnc_init(RemminaProtocolWidget *gp)
 #endif
 	gpdata->auth_first = TRUE;
 	gpdata->clipboard_timer = g_date_time_new_now_utc();
-	gpdata->listen_sock = -1;
+	gpdata->listen_sock = RFB_INVALID_SOCKET;
 	gpdata->pressed_keys = g_ptr_array_new();
 	gpdata->vnc_event_queue = g_queue_new();
 	pthread_mutex_init(&gpdata->vnc_event_queue_mutex, NULL);
-	if (pipe(gpdata->vnc_event_pipe)) {
-		g_print("Error creating pipes.\n");
-		gpdata->vnc_event_pipe[0] = 0;
-		gpdata->vnc_event_pipe[1] = 0;
-	}
-	flags = fcntl(gpdata->vnc_event_pipe[0], F_GETFL, 0);
-	fcntl(gpdata->vnc_event_pipe[0], F_SETFL, flags | O_NONBLOCK);
+	remmina_plugin_vnc_init_event_pipe(gpdata->vnc_event_pipe);
 
 	pthread_mutex_init(&gpdata->buffer_mutex, NULL);
 }

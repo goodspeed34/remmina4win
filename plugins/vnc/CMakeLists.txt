@@ -44,6 +44,9 @@ set_target_properties(remmina-plugin-vnc PROPERTIES NO_SONAME 1)
 include_directories(${REMMINA_COMMON_INCLUDE_DIRS})
 include_directories(SYSTEM ${LIBVNCSERVER_INCLUDE_DIRS})
 target_link_libraries(remmina-plugin-vnc ${REMMINA_COMMON_LIBRARIES} ${LIBVNCSERVER_LIBRARIES})
+if(WIN32)
+	target_link_libraries(remmina-plugin-vnc ws2_32)
+endif()
 
 install(TARGETS remmina-plugin-vnc DESTINATION ${REMMINA_PLUGINDIR})
 
