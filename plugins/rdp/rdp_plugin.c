@@ -52,8 +52,11 @@
 #include "rdp_sso_mib.h"
 #endif
 
+#include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <time.h>
+#include <unistd.h>
 #include <sys/time.h>
 #ifdef GDK_WINDOWING_X11
 #include <cairo/cairo-xlib.h>
@@ -2894,6 +2897,53 @@ static gpointer remmina_rdp_main_thread(gpointer data)
 	return NULL;
 }
 
+/**
+ * Tell if the process has run out of file descriptors, or nearly so.
+ */
+static gboolean remmina_rdp_out_of_file_descriptors(void)
+{
+	TRACE_CALL(__func__);
+	/* A connection needs about this many descriptors */
+	int fds[32];
+	guint n;
+	gboolean out = FALSE;
+
+	for (n = 0; n < G_N_ELEMENTS(fds); n++) {
+		fds[n] = open("/dev/null", O_RDONLY);
+		if (fds[n] < 0) {
+			out = errno == EMFILE || errno == ENFILE;
+			break;
+		}
+	}
+	while (n > 0)
+		close(fds[--n]);
+
+	return out;
+}
+
+/**
+ * Set the error to show for a connection that remmina_rdp_init() could not set up.
+ */
+static void remmina_rdp_init_set_error(RemminaProtocolWidget *gp)
+{
+	TRACE_CALL(__func__);
+
+	/* errno is not reliable after a failure in libfreerdp, so the most likely
+	 * reason is looked for, and no reason is given for anything else */
+	if (remmina_rdp_out_of_file_descriptors())
+		// TRANSLATORS: “%s” is a placeholder for the reason, like “Too many open files”.
+		remmina_plugin_service->protocol_plugin_set_error(gp, _("Could not set up the RDP connection: %s"), g_strerror(EMFILE));
+	else
+		remmina_plugin_service->protocol_plugin_set_error(gp, _("Could not set up the RDP connection."));
+}
+
+/**
+ * Set up the RDP connection of a protocol widget.
+ *
+ * On failure, for example when Remmina has run out of file descriptors, the widget is
+ * left without "plugin-data" and with an error set, and remmina_rdp_open_connection()
+ * then fails.
+ */
 static void remmina_rdp_init(RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
@@ -2902,6 +2952,10 @@ static void remmina_rdp_init(RemminaProtocolWidget *gp)
 	gchar* auth_list;
 
 	instance = freerdp_new();
+	if (!instance) {
+		remmina_rdp_init_set_error(gp);
+		return;
+	}
 	instance->PreConnect = remmina_rdp_pre_connect;
 	instance->PostConnect = remmina_rdp_post_connect;
 	instance->PostDisconnect = remmina_rdp_post_disconnect;
@@ -2922,7 +2976,12 @@ static void remmina_rdp_init(RemminaProtocolWidget *gp)
 #endif
 
 	instance->ContextSize = sizeof(rfContext);
-	freerdp_context_new(instance);
+	if (!freerdp_context_new(instance)) {
+		/* The context is already freed */
+		remmina_rdp_init_set_error(gp);
+		freerdp_free(instance);
+		return;
+	}
 	rfi = (rfContext *)instance->context;
 
 	g_object_set_data_full(G_OBJECT(gp), "plugin-data", rfi, free);
@@ -2945,7 +3004,12 @@ static void remmina_rdp_init(RemminaProtocolWidget *gp)
 	g_free(auth_list);
 
 #endif
-	remmina_rdp_event_init(gp);
+	if (!remmina_rdp_event_init(gp)) {
+		remmina_rdp_init_set_error(gp);
+		g_object_steal_data(G_OBJECT(gp), "plugin-data");
+		freerdp_context_free(instance); /* context is rfContext* rfi */
+		freerdp_free(instance);
+	}
 }
 
 static gboolean remmina_rdp_open_connection(RemminaProtocolWidget *gp)
@@ -2956,6 +3020,10 @@ static gboolean remmina_rdp_open_connection(RemminaProtocolWidget *gp)
 	const gchar *profile_name, *p;
 	gchar thname[16], c;
 	gint nthname = 0;
+
+	/* remmina_rdp_init() could not set up the connection and has set the error to show */
+	if (!rfi)
+		return FALSE;
 
 	rfi->scale = remmina_plugin_service->remmina_protocol_widget_get_current_scale_mode(gp);
 
@@ -3006,6 +3074,12 @@ static gboolean remmina_rdp_close_connection(RemminaProtocolWidget *gp)
 
 	if (!remmina_plugin_service->is_main_thread())
 		g_warning("WARNING: %s called on a subthread, which may not work or crash Remmina.", __func__);
+
+	if (!rfi) {
+		/* remmina_rdp_init() could not set up the connection, there is nothing to close */
+		remmina_plugin_service->protocol_plugin_signal_connection_closed(gp);
+		return FALSE;
+	}
 
 	if (rfi && !rfi->connected) {
 		/* libfreerdp is attempting to connect, we cannot interrupt our main thread

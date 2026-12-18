@@ -38,6 +38,10 @@
 #include <gmodule.h>
 #include "vnc_plugin.h"
 #include <rfb/rfbclient.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/select.h>
 #ifdef HAVE_MALLOC_TRIM
 #include <malloc.h>
 #endif
@@ -1083,7 +1087,7 @@ static gboolean remmina_plugin_vnc_incoming_connection(RemminaProtocolWidget *gp
 {
 	TRACE_CALL(__func__);
 	RemminaPluginVncData *gpdata = GET_PLUGIN_DATA(gp);
-	fd_set fds;
+	struct pollfd pfd;
 
 	/**
 	 * @fixme This may fail or not working as expected with multiple network interfaces,
@@ -1097,20 +1101,19 @@ static gboolean remmina_plugin_vnc_incoming_connection(RemminaProtocolWidget *gp
 
 	remmina_plugin_service->protocol_plugin_start_reverse_tunnel(gp, cl->listenPort);
 
-	FD_ZERO(&fds);
-	if (gpdata->listen_sock >= 0)
-		FD_SET(gpdata->listen_sock, &fds);
+	/* poll() and not select(), which cannot handle file descriptors of FD_SETSIZE and above */
+	pfd.fd = gpdata->listen_sock;
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+	poll(&pfd, 1, -1);
 
-	select(gpdata->listen_sock + 1, &fds, NULL, NULL, NULL);
-
-	if (!FD_ISSET(gpdata->listen_sock, &fds)) {
+	if (!pfd.revents) {
 		close(gpdata->listen_sock);
 		gpdata->listen_sock = -1;
 		return FALSE;
 	}
 
-	if (FD_ISSET(gpdata->listen_sock, &fds))
-		cl->sock = AcceptTcpConnection(gpdata->listen_sock);
+	cl->sock = AcceptTcpConnection(gpdata->listen_sock);
 	if (cl->sock >= 0) {
 		close(gpdata->listen_sock);
 		gpdata->listen_sock = -1;
@@ -1121,6 +1124,43 @@ static gboolean remmina_plugin_vnc_incoming_connection(RemminaProtocolWidget *gp
 	return TRUE;
 }
 
+/**
+ * Tell if the socket of a connection has, or is about to get, a file descriptor
+ * that libvncclient cannot handle.
+ *
+ * libvncclient waits for its socket with select(), which cannot handle file
+ * descriptors of FD_SETSIZE and above, and the C library may abort the process
+ * when it is given one.
+ */
+static gboolean remmina_plugin_vnc_socket_too_high(rfbClient *cl)
+{
+	TRACE_CALL(__func__);
+	/* File descriptors to find free below FD_SETSIZE, as other threads open files too */
+	int fds[8];
+	guint n;
+	gboolean too_high = FALSE;
+
+	/* An incoming connection is already accepted */
+	if (cl->listenSpecified)
+		return cl->sock >= FD_SETSIZE;
+
+	/* libvncclient is about to create the socket, which gets the lowest free file descriptor */
+	for (n = 0; n < G_N_ELEMENTS(fds); n++) {
+		fds[n] = open("/dev/null", O_RDONLY);
+		if (fds[n] < 0)
+			break;
+		if (fds[n] >= FD_SETSIZE) {
+			too_high = TRUE;
+			n++;
+			break;
+		}
+	}
+	while (n > 0)
+		close(fds[--n]);
+
+	return too_high;
+}
+
 
 static gboolean remmina_plugin_vnc_main_loop(RemminaProtocolWidget *gp)
 {
@@ -1129,8 +1169,7 @@ static gboolean remmina_plugin_vnc_main_loop(RemminaProtocolWidget *gp)
 	gint ret;
 	gint i;
 	rfbClient *cl;
-	fd_set fds;
-	struct timeval timeout;
+	struct pollfd pfds[2];
 
 	if (!gpdata->connected) {
 		gpdata->running = FALSE;
@@ -1148,21 +1187,23 @@ static gboolean remmina_plugin_vnc_main_loop(RemminaProtocolWidget *gp)
 	if (cl->buffered)
 		goto handle_buffered;
 
-	timeout.tv_sec = 10;
-	timeout.tv_usec = 0;
-	FD_ZERO(&fds);
-	FD_SET(cl->sock, &fds);
-	FD_SET(gpdata->vnc_event_pipe[0], &fds);
-	ret = select(MAX(cl->sock, gpdata->vnc_event_pipe[0]) + 1, &fds, NULL, NULL, &timeout);
+	/* poll() and not select(), which cannot handle file descriptors of FD_SETSIZE and above */
+	pfds[0].fd = cl->sock;
+	pfds[0].events = POLLIN;
+	pfds[0].revents = 0;
+	pfds[1].fd = gpdata->vnc_event_pipe[0];
+	pfds[1].events = POLLIN;
+	pfds[1].revents = 0;
+	ret = poll(pfds, 2, 10000);
 
 	/* Sometimes it returns <0 when opening a modal dialog in other window. Absolutely weird */
 	/* So we continue looping anyway */
 	if (ret <= 0)
 		return TRUE;
 
-	if (FD_ISSET(gpdata->vnc_event_pipe[0], &fds))
+	if (pfds[1].revents)
 		remmina_plugin_vnc_process_vnc_event(gp);
-	if (FD_ISSET(cl->sock, &fds)) {
+	if (pfds[0].revents) {
 		i = WaitForMessage(cl, 500);
 		if (i < 0)
 			return TRUE;
@@ -1329,6 +1370,14 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 			SetClientAuthSchemes(cl, remmina_plugin_vnc_no_encrypt_auth_types, -1);
 		} else {
 			vnc_encryption_disable_requested = FALSE;
+		}
+
+		if (remmina_plugin_vnc_socket_too_high(cl)) {
+			REMMINA_PLUGIN_DEBUG("Too many files are open for libvncclient to wait for its socket");
+			remmina_plugin_service->protocol_plugin_set_error(gp, "%s", g_strerror(EMFILE));
+			rfbClientCleanup(cl);
+			gpdata->connected = FALSE;
+			break;
 		}
 
 		if (rfbInitClient(cl, NULL, NULL)) {

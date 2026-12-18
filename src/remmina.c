@@ -76,6 +76,7 @@
 #include <errno.h>
 #endif
 #include <pthread.h>
+#include <sys/resource.h>
 #ifdef HAVE_MALLOPT
 #include <malloc.h>
 #endif
@@ -91,6 +92,9 @@ GCRY_THREAD_OPTION_PTHREAD_IMPL;
 static int gcrypt_thread_initialized = 0;
 #endif  /* !GCRYPT_VERSION_NUMBER */
 #endif  /* HAVE_LIBGCRYPT */
+
+/* Soft limit of open files to ask for, enough for more than a hundred connections */
+#define REMMINA_OPEN_FILES_LIMIT 8192
 
 gboolean kioskmode;
 gboolean imode;
@@ -388,12 +392,42 @@ static gint remmina_on_local_cmdline(GApplication *app, GVariantDict *opts, gpoi
 	return status;
 }
 
+/**
+ * Raise the soft limit of open files of the process.
+ *
+ * Every connection keeps a number of file descriptors open, an RDP connection
+ * some dozens for its sockets, event handles and channels. With the usual soft
+ * limit of 1024 a few dozen connections use them up, and then no further
+ * connection can be opened.
+ *
+ * The limit is not raised up to the hard limit, as the programs that Remmina
+ * starts inherit it.
+ */
+static void remmina_raise_open_files_limit(void)
+{
+	TRACE_CALL(__func__);
+	struct rlimit limit;
+	rlim_t wanted = REMMINA_OPEN_FILES_LIMIT;
+
+	if (getrlimit(RLIMIT_NOFILE, &limit) != 0)
+		return;
+	if (limit.rlim_max != RLIM_INFINITY && limit.rlim_max < wanted)
+		wanted = limit.rlim_max;
+	if (limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur >= wanted)
+		return;
+	limit.rlim_cur = wanted;
+	if (setrlimit(RLIMIT_NOFILE, &limit) != 0)
+		g_warning("Could not raise the limit of open files to %lu", (unsigned long)wanted);
+}
+
 int main(int argc, char *argv[])
 {
 	TRACE_CALL(__func__);
 	GtkApplication *app;
 	const gchar *app_id;
 	int status;
+
+	remmina_raise_open_files_limit();
 
 	// Remmina does not need the default arena number (CPU cores x 8), 2 seem optimal for us
 #ifdef HAVE_MALLOPT

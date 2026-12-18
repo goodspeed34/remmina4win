@@ -2599,9 +2599,17 @@ remmina_ssh_tunnel_main_thread_proc(gpointer data)
 		FD_ZERO(&set);
 		maxfd = 0;
 		for (i = 0; i < tunnel->num_channels; i++) {
+			/* ssh_select() takes an fd_set, which cannot hold file descriptors of FD_SETSIZE and above */
+			if (tunnel->sockets[i] >= FD_SETSIZE)
+				break;
 			if (tunnel->sockets[i] > maxfd)
 				maxfd = tunnel->sockets[i];
 			FD_SET(tunnel->sockets[i], &set);
+		}
+		if (i < tunnel->num_channels) {
+			remmina_ssh_set_application_error(REMMINA_SSH(tunnel), "%s", g_strerror(EMFILE));
+			REMMINA_WARNING("Closing the SSH tunnel, too many files are open to wait for its sockets");
+			break;
 		}
 
 		ret = ssh_select(tunnel->channels, tunnel->channels_out, maxfd + 1, &set, &timeout);

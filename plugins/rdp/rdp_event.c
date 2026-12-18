@@ -1129,7 +1129,7 @@ gboolean remmina_rdp_event_on_clipboard(GtkClipboard *gtkClipboard, GdkEvent *ev
 	return TRUE;
 }
 
-void remmina_rdp_event_init(RemminaProtocolWidget *gp)
+gboolean remmina_rdp_event_init(RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
 	gchar *s;
@@ -1140,7 +1140,29 @@ void remmina_rdp_event_init(RemminaProtocolWidget *gp)
 
 	gboolean disable_smooth_scrolling = FALSE;
 
-	if (!rfi) return;
+	if (!rfi) return FALSE;
+
+	/* The pipe wakes up the RDP thread for the events of the local keyboard and mouse.
+	 * A connection without it could not be used, and not be closed either, so it is
+	 * created before anything else and the connection is given up without it */
+	if (pipe(rfi->event_pipe)) {
+		g_print("Error creating pipes.\n");
+		rfi->event_pipe[0] = -1;
+		rfi->event_pipe[1] = -1;
+		return FALSE;
+	}
+	flags = fcntl(rfi->event_pipe[0], F_GETFL, 0);
+	fcntl(rfi->event_pipe[0], F_SETFL, flags | O_NONBLOCK);
+	rfi->event_handle = CreateFileDescriptorEvent(NULL, FALSE, FALSE, rfi->event_pipe[0], WINPR_FD_READ);
+	if (!rfi->event_handle) {
+		g_print("CreateFileDescriptorEvent() failed\n");
+		close(rfi->event_pipe[0]);
+		close(rfi->event_pipe[1]);
+		rfi->event_pipe[0] = -1;
+		rfi->event_pipe[1] = -1;
+		return FALSE;
+	}
+
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 
 	/* we get first the global preferences */
@@ -1225,19 +1247,6 @@ void remmina_rdp_event_init(RemminaProtocolWidget *gp)
 	rfi->ui_queue = g_async_queue_new();
 	pthread_mutex_init(&rfi->ui_queue_mutex, NULL);
 
-	if (pipe(rfi->event_pipe)) {
-		g_print("Error creating pipes.\n");
-		rfi->event_pipe[0] = -1;
-		rfi->event_pipe[1] = -1;
-		rfi->event_handle = NULL;
-	} else {
-		flags = fcntl(rfi->event_pipe[0], F_GETFL, 0);
-		fcntl(rfi->event_pipe[0], F_SETFL, flags | O_NONBLOCK);
-		rfi->event_handle = CreateFileDescriptorEvent(NULL, FALSE, FALSE, rfi->event_pipe[0], WINPR_FD_READ);
-		if (!rfi->event_handle)
-			g_print("CreateFileDescriptorEvent() failed\n");
-	}
-
 	rfi->object_table = g_hash_table_new_full(NULL, NULL, NULL, g_free);
 
 	rfi->display = gdk_display_get_default();
@@ -1249,6 +1258,8 @@ void remmina_rdp_event_init(RemminaProtocolWidget *gp)
 #else
 	rfi->bpp = gdk_visual_get_best_depth();
 #endif
+
+	return TRUE;
 }
 
 void remmina_events_multimonitor(RemminaProtocolWidget* gp)
