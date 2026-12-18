@@ -58,20 +58,18 @@ gboolean remmina_spice_file_import_test(RemminaFilePlugin *plugin, const gchar *
 }
 
 
-static void remmina_spice_file_import_field(RemminaFile *remminafile, const gchar *key, const gchar *value, char* host, char* port)
+static void remmina_spice_file_import_field(RemminaFile *remminafile, const gchar *key, const gchar *value, char *host, gsize host_size, char *port, gsize port_size)
 {
 	TRACE_CALL(__func__);
-    int viewmode = 0;
-    const gchar *unix_string = "unix://";
+	int viewmode = 0;
 
 	if (g_strcmp0(key, "fullscreen") == 0) {
-        viewmode = atoi(value);
-        if (viewmode == 1){
-            viewmode = 2;
-        }
-        else{
-            viewmode = 1;
-        }
+		viewmode = atoi(value);
+		if (viewmode == 1) {
+			viewmode = 2;
+		} else {
+			viewmode = 1;
+		}
 		remmina_plugin_service->file_set_int(remminafile, "viewmode", viewmode);
 	} else if (g_strcmp0(key, "username") == 0) {
 		remmina_plugin_service->file_set_string(remminafile, "username", value);
@@ -80,11 +78,10 @@ static void remmina_spice_file_import_field(RemminaFile *remminafile, const gcha
 	} else if (g_strcmp0(key, "proxy") == 0) {
 		remmina_plugin_service->file_set_string(remminafile, "proxy", value);
 	} else if (g_strcmp0(key, "host") == 0) {
-        strncpy(host, value, 200);
-    } else if (g_strcmp0(key, "port") == 0) {
-        strncpy(port, value, 10);
-    }
-
+		g_strlcpy(host, value, host_size);
+	} else if (g_strcmp0(key, "port") == 0) {
+		g_strlcpy(port, value, port_size);
+	}
 }
 
 
@@ -92,79 +89,90 @@ static RemminaFile *remmina_spice_file_import_channel(GIOChannel *channel)
 {
 	TRACE_CALL(__func__);
 	gchar *p;
-	const gchar *enc;
-	gchar *line = NULL;
+	gchar *raw = NULL;
+	gsize raw_len = 0;
+	gchar *utf8_content = NULL;
+	gchar **lines = NULL;
 	GError *error = NULL;
-	gsize bytes_read = 0;
 	RemminaFile *remminafile;
-	guchar magic[2] = { 0 };
 
 	if (g_io_channel_set_encoding(channel, NULL, &error) != G_IO_STATUS_NORMAL) {
-		g_print("g_io_channel_set_encoding: %s\n", error->message);
+		g_print("g_io_channel_set_encoding: %s\n", error ? error->message : "unknown error");
+		g_clear_error(&error);
 		return NULL;
 	}
 
-	/* Try to detect the UTF-16 encoding */
-	if (g_io_channel_read_chars(channel, (gchar *)magic, 2, &bytes_read, &error) != G_IO_STATUS_NORMAL) {
-		g_print("g_io_channel_read_chars: %s\n", error->message);
+	// Read raw bytes and convert UTF-16 explicitly via g_convert() to avoid
+	// GLib's g_io_channel_read_line() assertion abort on malformed UTF-16 input.
+	if (g_io_channel_read_to_end(channel, &raw, &raw_len, &error) != G_IO_STATUS_NORMAL) {
+		g_print("g_io_channel_read_to_end: %s\n", error ? error->message : "unknown error");
+		g_clear_error(&error);
+		g_free(raw);
 		return NULL;
 	}
 
-	if (magic[0] == 0xFF && magic[1] == 0xFE) {
-		enc = "UTF-16LE";
-	} else if (magic[0] == 0xFE && magic[1] == 0xFF) {
-		enc = "UTF-16BE";
-	} else {
-		enc = "UTF-8";
-		if (g_io_channel_seek_position(channel, 0, G_SEEK_SET, &error) != G_IO_STATUS_NORMAL) {
-			g_print("g_io_channel_seek: failed\n");
+	if (raw_len >= 2 && (guchar)raw[0] == 0xFF && (guchar)raw[1] == 0xFE) {
+		utf8_content = g_convert(raw + 2, raw_len - 2, "UTF-8", "UTF-16LE", NULL, NULL, &error);
+		g_free(raw);
+		if (utf8_content == NULL) {
+			g_print("g_convert(UTF-16LE): %s\n", error ? error->message : "unknown error");
+			g_clear_error(&error);
 			return NULL;
 		}
-	}
-
-	if (g_io_channel_set_encoding(channel, enc, &error) != G_IO_STATUS_NORMAL) {
-		g_print("g_io_channel_set_encoding: %s\n", error->message);
-		return NULL;
+	} else if (raw_len >= 2 && (guchar)raw[0] == 0xFE && (guchar)raw[1] == 0xFF) {
+		utf8_content = g_convert(raw + 2, raw_len - 2, "UTF-8", "UTF-16BE", NULL, NULL, &error);
+		g_free(raw);
+		if (utf8_content == NULL) {
+			g_print("g_convert(UTF-16BE): %s\n", error ? error->message : "unknown error");
+			g_clear_error(&error);
+			return NULL;
+		}
+	} else {
+		if (!g_utf8_validate(raw, raw_len, NULL)) {
+			g_print("remmina_spice_file_import_channel: invalid UTF-8 input\n");
+			g_free(raw);
+			return NULL;
+		}
+		utf8_content = raw;
 	}
 
 	remminafile = remmina_plugin_service->file_new();
 
+	// host and port are stored separately in vv file, so save each as we get to it to append
+	// together in the remmina server format
+	char host[200] = "";
+	char port[10] = "";
+	char final[210] = "";
 
-    //host and port are stored seperately in vv file, so save each as we get to it to append 
-    //together in the remmina server format
-    char host[200] = "";
-    char port[10] = "";
-    char final[210] = "";
-
-	while (g_io_channel_read_line(channel, &line, NULL, &bytes_read, &error) == G_IO_STATUS_NORMAL) {
-		if (line == NULL)
-			break;
-
-		line[bytes_read] = '\0';
-		p = strchr(line, '=');
-
-		if (p) {
-			*p++ = '\0';
-            remmina_spice_file_import_field(remminafile, line, p, host, port);
+	lines = g_strsplit(utf8_content, "\n", -1);
+	for (gsize i = 0; lines && lines[i] != NULL; i++) {
+		gchar *line = lines[i];
+		gsize line_len = strlen(line);
+		if (line_len > 0 && line[line_len - 1] == '\r') {
+			line[line_len - 1] = '\0';
 		}
 
-		g_free(line);
+		p = strchr(line, '=');
+		if (p) {
+			*p++ = '\0';
+			remmina_spice_file_import_field(remminafile, line, p, host, sizeof(host), port, sizeof(port));
+		}
 	}
-    if (port[0] != 0){
-        strncat(final, host, strlen(host));
-        strncat(final + strlen(host), port, strlen(port));
-        remmina_plugin_service->file_set_string(remminafile, "server", final);
-    }
-    else {
-        remmina_plugin_service->file_set_string(remminafile, "server", host);
-    }
+	g_strfreev(lines);
+	g_free(utf8_content);
 
+	if (port[0] != '\0') {
+		g_snprintf(final, sizeof(final), "%s%s", host, port);
+		remmina_plugin_service->file_set_string(remminafile, "server", final);
+	} else {
+		remmina_plugin_service->file_set_string(remminafile, "server", host);
+	}
 
-    if (remmina_plugin_service->file_get_string(remminafile, "name") == NULL){
-        remmina_plugin_service->file_set_string(remminafile, "name",
-						remmina_plugin_service->file_get_string(remminafile, "server"));
-    }
-	
+	if (remmina_plugin_service->file_get_string(remminafile, "name") == NULL) {
+		remmina_plugin_service->file_set_string(remminafile, "name",
+							remmina_plugin_service->file_get_string(remminafile, "server"));
+	}
+
 	remmina_plugin_service->file_set_string(remminafile, "protocol", "SPICE");
 
 	return remminafile;
