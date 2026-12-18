@@ -167,9 +167,29 @@ compile_gresources(
   ${RESOURCE_LIST})
 
 add_custom_target(resource DEPENDS ${RESOURCE_FILE})
+if(WIN32)
+  enable_language(RC)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(REMMINA_WINDOWS_ICON "${CMAKE_CURRENT_BINARY_DIR}/remmina.ico")
+  set(REMMINA_WINDOWS_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/remmina.rc")
+  foreach(size 16 32 48 64 128 256)
+    list(APPEND REMMINA_WINDOWS_ICON_IMAGES
+         "${CMAKE_SOURCE_DIR}/data/desktop/${size}x${size}/apps/${REMMINA_APP_ID}.png")
+  endforeach()
+  add_custom_command(OUTPUT "${REMMINA_WINDOWS_ICON}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/packaging/windows/generate_icon.py"
+            "${REMMINA_WINDOWS_ICON}" ${REMMINA_WINDOWS_ICON_IMAGES}
+    DEPENDS "${CMAKE_SOURCE_DIR}/packaging/windows/generate_icon.py" ${REMMINA_WINDOWS_ICON_IMAGES}
+    VERBATIM)
+  add_custom_target(remmina_windows_icon DEPENDS "${REMMINA_WINDOWS_ICON}")
+  configure_file("${CMAKE_SOURCE_DIR}/packaging/windows/remmina.rc.in" "${REMMINA_WINDOWS_RESOURCE}" @ONLY)
+  set_source_files_properties("${REMMINA_WINDOWS_RESOURCE}" PROPERTIES OBJECT_DEPENDS "${REMMINA_WINDOWS_ICON}")
+  list(APPEND REMMINA_SRCS "${REMMINA_WINDOWS_RESOURCE}")
+endif()
 add_executable(remmina ${REMMINA_SRCS} ${RESOURCE_FILE})
 if(WIN32)
   set_target_properties(remmina PROPERTIES WIN32_EXECUTABLE TRUE)
+  add_dependencies(remmina remmina_windows_icon)
 endif()
 add_dependencies(remmina resource)
 target_link_libraries(remmina ${GTK_LIBRARIES})
@@ -304,13 +324,14 @@ if(WIN32)
   get_target_property(REMMINA_CLI_SRCS remmina SOURCES)
   get_target_property(REMMINA_CLI_LIBRARIES remmina LINK_LIBRARIES)
   add_executable(remmina-cli ${REMMINA_CLI_SRCS})
-  add_dependencies(remmina-cli resource)
+  add_dependencies(remmina-cli resource remmina_windows_icon)
   target_link_libraries(remmina-cli ${REMMINA_CLI_LIBRARIES})
   install(TARGETS remmina-cli DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 install(
   DIRECTORY include/remmina/
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/remmina
+  COMPONENT Development
   FILES_MATCHING
   PATTERN "*.h")
 
