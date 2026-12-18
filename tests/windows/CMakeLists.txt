@@ -11,4 +11,11 @@ if(CMAKE_OBJDUMP)
       "-DGUI=$<TARGET_FILE:remmina>"
       "-DCLI=$<TARGET_FILE:remmina-cli>"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/subsystems.cmake)
+  add_test(NAME windows_gtk_callbacks
+    COMMAND ${CMAKE_COMMAND}
+      "-DOBJDUMP=${CMAKE_OBJDUMP}"
+      "-DGUI=$<TARGET_FILE:remmina>"
+      "-DCLI=$<TARGET_FILE:remmina-cli>"
+      "-DUI_DIR=${CMAKE_SOURCE_DIR}/data/ui"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/gtk_callbacks.cmake)
 endif()
