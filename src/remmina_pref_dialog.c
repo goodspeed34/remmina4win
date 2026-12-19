@@ -584,7 +584,7 @@ static void remmina_pref_dialog_init(gboolean load_plugins)
 	gtk_switch_set_active(GTK_SWITCH(remmina_pref_dialog->switch_terminal_bold), remmina_pref.vte_allow_bold_text);
 
 	if (remmina_pref.color_file && remmina_pref.color_file[0] != '\0'){
-		gchar* remmina_dir = g_build_path("/", g_get_user_config_dir(), "remmina", NULL);
+		gchar* remmina_dir = g_build_path("/", g_get_user_config_dir(), REMMINA_USER_DIR, NULL);
 		/* /home/foo/.config/remmina */
 		gchar* destpath = g_strdup_printf("%s/remmina.colors", remmina_dir);
 		GFile* color_file = g_file_new_for_path(destpath);
@@ -753,7 +753,7 @@ void remmina_pref_on_color_scheme_selected(GtkWidget *widget, gpointer user_data
 	sourcepath = gtk_file_chooser_get_filename(remmina_pref_dialog->button_term_cs);
 	source = g_file_new_for_path(sourcepath);
 
-	remmina_dir = g_build_path("/", g_get_user_config_dir(), "remmina", NULL);
+	remmina_dir = g_build_path("/", g_get_user_config_dir(), REMMINA_USER_DIR, NULL);
 	/* /home/foo/.config/remmina */
 	destpath = g_strdup_printf("%s/remmina.colors", remmina_dir);
 	destination = g_file_new_for_path(destpath);
@@ -784,7 +784,7 @@ void remmina_pref_on_color_scheme_removed(GtkWidget *widget, gpointer user_data)
 	gchar *destpath;
 	GFile *destination;
 
-	remmina_dir = g_build_path("/", g_get_user_config_dir(), "remmina", NULL);
+	remmina_dir = g_build_path("/", g_get_user_config_dir(), REMMINA_USER_DIR, NULL);
 	/* /home/foo/.config/remmina */
 	destpath = g_strdup_printf("%s/remmina.colors", remmina_dir);
 	destination = g_file_new_for_path(destpath);
@@ -943,7 +943,7 @@ GtkWidget *remmina_pref_dialog_new(gint default_tab, GtkWindow *parent)
 #if VTE_CHECK_VERSION(0, 38, 0)
 	const gchar *remmina_dir;
 	gchar *destpath;
-	remmina_dir = g_build_path("/", g_get_user_config_dir(), "remmina", NULL);
+	remmina_dir = g_build_path("/", g_get_user_config_dir(), REMMINA_USER_DIR, NULL);
 	destpath = g_strdup_printf("%s/remmina.colors", remmina_dir);
 	remmina_pref_dialog->button_term_cs = GTK_FILE_CHOOSER(GET_OBJECT("button_term_cs"));
 	const gchar *fc_tooltip_text = g_strconcat(_("Picking a terminal colouring file replaces the file: "),

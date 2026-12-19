@@ -266,6 +266,9 @@ static void remmina_curl_send_message(gpointer data)
 
 void remmina_curl_compose_message(gchar* body, char* type, char* url, gpointer data)
 {
+#ifdef G_OS_WIN32
+	return;
+#endif
 	GThread *t = NULL;
 	if (!imode){
 		struct curl_msg* message = (struct curl_msg*)malloc(sizeof(struct curl_msg));

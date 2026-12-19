@@ -17,7 +17,7 @@
 
 static RemminaPluginService *remmina_plugin_service;
 
-static gunichar2 *remmina_wincred_target(RemminaFile *file, const gchar *key)
+static gunichar2 *remmina_wincred_target(RemminaFile *file, const gchar *key, const gchar *prefix)
 {
 	const gchar *path = remmina_plugin_service->file_get_path(file);
 	if (!path || !key)
@@ -26,7 +26,7 @@ static gunichar2 *remmina_wincred_target(RemminaFile *file, const gchar *key)
 	g_autoptr(GChecksum) checksum = g_checksum_new(G_CHECKSUM_SHA256);
 	g_checksum_update(checksum, (const guchar *)canonical, strlen(canonical) + 1);
 	g_checksum_update(checksum, (const guchar *)key, strlen(key));
-	g_autofree gchar *target = g_strdup_printf("Remmina:%s", g_checksum_get_string(checksum));
+	g_autofree gchar *target = g_strdup_printf("%s:%s", prefix, g_checksum_get_string(checksum));
 	return g_utf8_to_utf16(target, -1, NULL, NULL, NULL);
 }
 
@@ -39,7 +39,7 @@ static gboolean remmina_wincred_available(RemminaSecretPlugin *plugin)
 
 static void remmina_wincred_store(RemminaSecretPlugin *plugin, RemminaFile *file, const gchar *key, const gchar *password)
 {
-	g_autofree gunichar2 *target = remmina_wincred_target(file, key);
+	g_autofree gunichar2 *target = remmina_wincred_target(file, key, REMMINA_APP_NAME);
 	if (!target || !password)
 		return;
 	gsize size = strlen(password);
@@ -59,10 +59,15 @@ static void remmina_wincred_store(RemminaSecretPlugin *plugin, RemminaFile *file
 
 static gchar *remmina_wincred_get(RemminaSecretPlugin *plugin, RemminaFile *file, const gchar *key)
 {
-	g_autofree gunichar2 *target = remmina_wincred_target(file, key);
+	g_autofree gunichar2 *target = remmina_wincred_target(file, key, REMMINA_APP_NAME);
 	PCREDENTIALW credential = NULL;
-	if (!target || !CredReadW((LPCWSTR)target, CRED_TYPE_GENERIC, 0, &credential))
+	if (!target)
 		return NULL;
+	if (!CredReadW((LPCWSTR)target, CRED_TYPE_GENERIC, 0, &credential)) {
+		g_autofree gunichar2 *legacy = remmina_wincred_target(file, key, "Remmina");
+		if (!legacy || !CredReadW((LPCWSTR)legacy, CRED_TYPE_GENERIC, 0, &credential))
+			return NULL;
+	}
 	gchar *password = g_strndup((const gchar *)credential->CredentialBlob, credential->CredentialBlobSize);
 	if (credential->CredentialBlobSize > 0)
 		SecureZeroMemory(credential->CredentialBlob, credential->CredentialBlobSize);
@@ -72,8 +77,11 @@ static gchar *remmina_wincred_get(RemminaSecretPlugin *plugin, RemminaFile *file
 
 static void remmina_wincred_delete(RemminaSecretPlugin *plugin, RemminaFile *file, const gchar *key)
 {
-	g_autofree gunichar2 *target = remmina_wincred_target(file, key);
+	g_autofree gunichar2 *target = remmina_wincred_target(file, key, REMMINA_APP_NAME);
 	if (target && !CredDeleteW((LPCWSTR)target, CRED_TYPE_GENERIC, 0) && GetLastError() != ERROR_NOT_FOUND)
+		g_warning("CredDeleteW failed with error %lu", GetLastError());
+	g_autofree gunichar2 *legacy = remmina_wincred_target(file, key, "Remmina");
+	if (legacy && !CredDeleteW((LPCWSTR)legacy, CRED_TYPE_GENERIC, 0) && GetLastError() != ERROR_NOT_FOUND)
 		g_warning("CredDeleteW failed with error %lu", GetLastError());
 }
 

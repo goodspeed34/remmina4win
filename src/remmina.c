@@ -318,8 +318,9 @@ static void remmina_on_startup(GApplication *app)
 	remmina_sftp_plugin_register();
 	remmina_ssh_plugin_register();
 	remmina_icon_init();
-	g_set_application_name("Remmina");
-
+#ifndef G_OS_WIN32
+	g_set_application_name(REMMINA_APP_NAME);
+#endif
 	gtk_window_set_default_icon_name(REMMINA_CLASS_ID);
 
 	/* Setting the X11 program class (WM_CLASS) is necessary to group
@@ -335,7 +336,9 @@ static void remmina_on_startup(GApplication *app)
 	g_autofree gchar *icons_dir = g_build_filename(data_dir, "icons", NULL);
 	gtk_icon_theme_append_search_path(gtk_icon_theme_get_default(), icons_dir);
 	g_application_hold(app);
+#ifndef G_OS_WIN32
 	remmina_info_schedule();
+#endif
 
 	gchar *log_filename = g_build_filename(g_get_tmp_dir(), LOG_FILE_NAME, NULL);
 	FILE *log_file = fopen(log_filename, "w"); // Flush log file
@@ -488,6 +491,9 @@ int main(int argc, char *argv[])
 
 	app_id = g_application_id_is_valid(REMMINA_APP_ID) ? REMMINA_APP_ID : NULL;
 	app = gtk_application_new(app_id, G_APPLICATION_HANDLES_COMMAND_LINE | G_APPLICATION_CAN_OVERRIDE_APP_ID);
+#ifdef G_OS_WIN32
+	g_set_application_name(REMMINA_APP_NAME);
+#endif
 #if !GTK_CHECK_VERSION(4, 0, 0) /* This is not needed anymore starting from GTK 4 */
 	g_set_prgname(REMMINA_CLASS_ID);
 #endif

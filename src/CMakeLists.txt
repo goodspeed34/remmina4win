@@ -174,7 +174,7 @@ if(WIN32)
   set(REMMINA_WINDOWS_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/remmina.rc")
   foreach(size 16 32 48 64 128 256)
     list(APPEND REMMINA_WINDOWS_ICON_IMAGES
-         "${CMAKE_SOURCE_DIR}/data/desktop/${size}x${size}/apps/${REMMINA_APP_ID}.png")
+         "${CMAKE_SOURCE_DIR}/packaging/windows/remmina4win-${size}.png")
   endforeach()
   add_custom_command(OUTPUT "${REMMINA_WINDOWS_ICON}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/packaging/windows/generate_icon.py"

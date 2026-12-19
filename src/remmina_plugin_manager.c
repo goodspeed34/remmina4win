@@ -358,7 +358,7 @@ static gint compare_secret_plugin_init_order(gconstpointer a, gconstpointer b)
 static gchar* remmina_plugin_manager_create_alt_plugin_dir(void)
 {
 	gchar *plugin_dir;
-	plugin_dir = g_build_path("/", g_get_user_config_dir(), "remmina", "plugins", NULL);
+	plugin_dir = g_build_path("/", g_get_user_config_dir(), REMMINA_USER_DIR, "plugins", NULL);
 
 	if (g_file_test(plugin_dir, G_FILE_TEST_IS_DIR)) {
 		// Do nothing, directory already exists
@@ -922,7 +922,7 @@ GFile* remmina_create_plugin_file(const gchar* plugin_name, const gchar* plugin_
 		snprintf(file_name, MAX_PLUGIN_NAME_SIZE, "%s/%s_%s", plugin_dir, g_path_get_basename(plugin_name), plugin_version);
 	}
 	else{
-		plugin_dir = g_build_path("/", g_get_user_config_dir(), "remmina", "plugins", NULL);
+		plugin_dir = g_build_path("/", g_get_user_config_dir(), REMMINA_USER_DIR, "plugins", NULL);
 		snprintf(file_name, MAX_PLUGIN_NAME_SIZE, "%s/%s", plugin_dir, g_path_get_basename(plugin_name));
 	}
 	GFile* plugin_file = g_file_new_for_path(file_name);
@@ -1312,6 +1312,7 @@ void* remmina_plugin_manager_get_available_plugins(void)
 {
 	TRACE_CALL(__func__);
 
+#ifndef G_OS_WIN32
 	gchar *formdata;
 	JsonGenerator *g;
 	JsonNode *n = remmina_plugin_manager_plugin_stats_get_all();
@@ -1329,6 +1330,7 @@ void* remmina_plugin_manager_get_available_plugins(void)
 		json_node_free(n);
 	}
 	remmina_curl_compose_message(formdata, "POST", LIST_URL, NULL);
+#endif
 	return remmina_available_plugin_table;
 }
 
@@ -1527,6 +1529,13 @@ void remmina_plugin_manager_show(GtkWindow *parent)
 
 		gtk_box_pack_end(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), label, FALSE, FALSE, 0);
 		gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), spinner, FALSE, FALSE, 0);
+#ifdef G_OS_WIN32
+		gtk_widget_hide(available_tree);
+		gtk_widget_hide(GTK_WIDGET(label_available));
+		gtk_widget_hide(gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog), 1));
+		gtk_widget_hide(spinner);
+		gtk_widget_hide(label);
+#endif
 
 	}
 	else {

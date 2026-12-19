@@ -48,6 +48,14 @@ void remmina_about_open(GtkWindow *parent)
 	GtkBuilder *builder = remmina_public_gtk_builder_new_from_resource ("/org/remmina/Remmina/src/../data/ui/remmina_about.glade");
 	GtkDialog *dialog = GTK_DIALOG(gtk_builder_get_object(builder, "dialog_remmina_about"));
 
+#ifdef G_OS_WIN32
+	gtk_about_dialog_set_program_name(GTK_ABOUT_DIALOG(dialog), REMMINA_APP_NAME);
+	gtk_about_dialog_set_comments(GTK_ABOUT_DIALOG(dialog), _("Independent Windows port of the Remmina remote desktop client."));
+	gtk_about_dialog_set_website(GTK_ABOUT_DIALOG(dialog), REMMINA_PROJECT_URL);
+	gtk_about_dialog_set_website_label(GTK_ABOUT_DIALOG(dialog), REMMINA_APP_NAME);
+	gtk_about_dialog_set_logo_icon_name(GTK_ABOUT_DIALOG(dialog), REMMINA_APP_ID);
+#endif
+
 	gtk_about_dialog_set_version(GTK_ABOUT_DIALOG(dialog), VERSION " (git " REMMINA_GIT_REVISION ")");
 	// TRANSLATORS: translator-credits should be replaced with a formatted list of translators in your own language
 	gtk_about_dialog_set_translator_credits(GTK_ABOUT_DIALOG(dialog), _("translator-credits"));

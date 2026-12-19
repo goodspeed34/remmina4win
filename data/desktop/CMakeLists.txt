@@ -32,7 +32,7 @@
 # version. If you delete this exception statement from all source
 # files in the program, then also delete it here.
 
-set(REMMINA_ICON ${REMMINA_APP_ID})
+set(REMMINA_ICON org.remmina.Remmina)
 
 set(ICON16_DIR "${REMMINA_DATADIR}/icons/hicolor/16x16/apps")
 set(ICON22_DIR "${REMMINA_DATADIR}/icons/hicolor/22x22/apps")
@@ -99,6 +99,16 @@ install(FILES ${STATUS64_DATA} DESTINATION ${STATUS64_DIR})
 install(FILES ${ICONSVG_RM_DATA} DESTINATION ${ICONAPPS_DIR})
 install(FILES ${ICONSVG_ORG_DATA} DESTINATION ${ICONAPPS_DIR})
 install(FILES ${ICONSVG_ORG_DATA} DESTINATION ${ICONSVG_DIR})
+
+if(WIN32)
+  install(FILES "${CMAKE_SOURCE_DIR}/packaging/windows/remmina4win.svg"
+    DESTINATION ${ICONSVG_DIR} RENAME "${REMMINA_APP_ID}.svg")
+  foreach(size 16 32 48 64 128 256)
+    install(FILES "${CMAKE_SOURCE_DIR}/packaging/windows/remmina4win-${size}.png"
+      DESTINATION "${REMMINA_DATADIR}/icons/hicolor/${size}x${size}/apps"
+      RENAME "${REMMINA_APP_ID}.png")
+  endforeach()
+endif()
 
 if(UNIX AND NOT APPLE)
   set(REMMINA_BINARY_PATH ${CMAKE_INSTALL_FULL_BINDIR}/remmina)

@@ -1,6 +1,8 @@
 #include <glib.h>
 #include <gmodule.h>
 #include <remmina/plugin.h>
+#include <windows.h>
+#include <wincred.h>
 
 static RemminaSecretPlugin *secret_plugin;
 
@@ -37,11 +39,28 @@ int main(int argc, char **argv)
 	g_autofree gchar *path = g_build_filename(g_get_tmp_dir(), uuid, NULL);
 	RemminaFile *file = (RemminaFile *)path;
 	const gchar *key = "test-password";
+	g_autofree gchar *canonical = g_canonicalize_filename(path, NULL);
+	g_autoptr(GChecksum) checksum = g_checksum_new(G_CHECKSUM_SHA256);
+	g_checksum_update(checksum, (const guchar *)canonical, strlen(canonical) + 1);
+	g_checksum_update(checksum, (const guchar *)key, strlen(key));
+	g_autofree gchar *legacy = g_strdup_printf("Remmina:%s", g_checksum_get_string(checksum));
+	g_autofree gunichar2 *legacy_target = g_utf8_to_utf16(legacy, -1, NULL, NULL, NULL);
+	CREDENTIALW credential = { 0 };
+	credential.Type = CRED_TYPE_GENERIC;
+	credential.TargetName = (LPWSTR)legacy_target;
+	credential.CredentialBlob = (LPBYTE)"legacy-credential";
+	credential.CredentialBlobSize = strlen("legacy-credential");
+	credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
+	if (!CredWriteW(&credential, 0))
+		return 1;
+	g_autofree gchar *previous = secret_plugin->get_password(secret_plugin, file, key);
+
 	secret_plugin->store_password(secret_plugin, file, key, "smoke-credential");
 	g_autofree gchar *first = secret_plugin->get_password(secret_plugin, file, key);
 	secret_plugin->store_password(secret_plugin, file, key, "updated-credential");
 	g_autofree gchar *second = secret_plugin->get_password(secret_plugin, file, key);
 	secret_plugin->delete_password(secret_plugin, file, key);
 	g_autofree gchar *deleted = secret_plugin->get_password(secret_plugin, file, key);
-	return g_strcmp0(first, "smoke-credential") || g_strcmp0(second, "updated-credential") || deleted != NULL;
+	return g_strcmp0(previous, "legacy-credential") || g_strcmp0(first, "smoke-credential") ||
+	       g_strcmp0(second, "updated-credential") || deleted != NULL;
 }

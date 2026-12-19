@@ -1513,25 +1513,39 @@ void remmina_main_on_action_application_dark_theme(GSimpleAction *action, GVaria
 void remmina_main_on_action_help_homepage(GSimpleAction *action, GVariant *param, gpointer data)
 {
 	TRACE_CALL(__func__);
+#ifdef G_OS_WIN32
+	g_app_info_launch_default_for_uri(REMMINA_PROJECT_URL, NULL, NULL);
+#else
 	g_app_info_launch_default_for_uri("https://www.remmina.org", NULL, NULL);
+#endif
 }
 
 void remmina_main_on_action_help_wiki(GSimpleAction *action, GVariant *param, gpointer data)
 {
 	TRACE_CALL(__func__);
+#ifdef G_OS_WIN32
+	g_app_info_launch_default_for_uri(REMMINA_PROJECT_URL "/blob/codex/windows-port/README.windows.md", NULL, NULL);
+#else
 	g_app_info_launch_default_for_uri("https://gitlab.com/Remmina/Remmina/wikis/home", NULL, NULL);
+#endif
 }
 
 void remmina_main_on_action_help_community(GSimpleAction *action, GVariant *param, gpointer data)
 {
 	TRACE_CALL(__func__);
+#ifdef G_OS_WIN32
+	g_app_info_launch_default_for_uri(REMMINA_PROJECT_URL "/issues", NULL, NULL);
+#else
 	g_app_info_launch_default_for_uri("https://remmina.org/community", NULL, NULL);
+#endif
 }
 
 void remmina_main_on_action_help_donations(GSimpleAction *action, GVariant *param, gpointer data)
 {
 	TRACE_CALL(__func__);
+#ifndef G_OS_WIN32
 	g_app_info_launch_default_for_uri("https://www.remmina.org/donations", NULL, NULL);
+#endif
 }
 
 void remmina_main_on_action_help_debug(GSimpleAction *action, GVariant *param, gpointer data)
@@ -1549,7 +1563,11 @@ void remmina_main_on_action_application_about(GSimpleAction *action, GVariant *p
 void remmina_main_on_action_application_bug_report(GSimpleAction *action, GVariant *param, gpointer data)
 {
 	TRACE_CALL(__func__);
+#ifdef G_OS_WIN32
+	g_app_info_launch_default_for_uri(REMMINA_PROJECT_URL "/issues/new", NULL, NULL);
+#else
 	remmina_bug_report_open(remminamain->window);
+#endif
 }
 
 static gboolean is_empty(const gchar *s)
@@ -1835,10 +1853,17 @@ static void remmina_main_init(void)
 	remminamain->monitor = remmina_network_monitor_new();
 
 	remminamain->priv->expanded_group = remmina_string_array_new_from_string(remmina_pref.expanded_group);
+#ifdef G_OS_WIN32
+	if (!kioskmode && kioskmode == FALSE)
+		gtk_window_set_title(remminamain->window, REMMINA_APP_NAME);
+	else
+		gtk_window_set_title(remminamain->window, REMMINA_APP_NAME " Kiosk");
+#else
 	if (!kioskmode && kioskmode == FALSE)
 		gtk_window_set_title(remminamain->window, _("Remmina Remote Desktop Client"));
 	else
 		gtk_window_set_title(remminamain->window, _("Remmina Kiosk"));
+#endif
 	if (!kioskmode && kioskmode == FALSE) {
 		gtk_window_set_default_size(remminamain->window, remmina_pref.main_width, remmina_pref.main_height);
 		if (remmina_pref.main_maximize)
@@ -1935,6 +1960,15 @@ GtkWidget *remmina_main_new(void)
 	/* Assign UI widgets to the private members */
 	remminamain->builder = remmina_public_gtk_builder_new_from_resource("/org/remmina/Remmina/src/../data/ui/remmina_main.glade");
 	remminamain->window = GTK_WINDOW(RM_GET_OBJECT("RemminaMain"));
+#ifdef G_OS_WIN32
+	gtk_header_bar_set_title(GTK_HEADER_BAR(RM_GET_OBJECT("main_headerbar")), REMMINA_APP_NAME);
+	gtk_widget_set_no_show_all(GTK_WIDGET(RM_GET_OBJECT("menuitem_help_donations")), TRUE);
+	gtk_widget_hide(GTK_WIDGET(RM_GET_OBJECT("menuitem_help_donations")));
+	gtk_widget_set_no_show_all(GTK_WIDGET(RM_GET_OBJECT("menuitem_set_default")), TRUE);
+	gtk_widget_hide(GTK_WIDGET(RM_GET_OBJECT("menuitem_set_default")));
+	gtk_menu_item_set_label(GTK_MENU_ITEM(RM_GET_OBJECT("menuitem_help_wiki")), _("Documentation"));
+	gtk_menu_item_set_label(GTK_MENU_ITEM(RM_GET_OBJECT("menuitem_help_community")), _("Project issues"));
+#endif
 	if (kioskmode && kioskmode == TRUE) {
 		gtk_window_set_position(remminamain->window, GTK_WIN_POS_CENTER_ALWAYS);
 		gtk_window_set_default_size(remminamain->window, 800, 400);

@@ -14,10 +14,10 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "Remmina contributors\0"
-            VALUE "FileDescription", "Remmina Remote Desktop Client\0"
+            VALUE "CompanyName", "Remmina4Win contributors\0"
+            VALUE "FileDescription", "Remmina4Win Remote Desktop Client\0"
             VALUE "FileVersion", "@Remmina_VERSION@\0"
-            VALUE "ProductName", "Remmina\0"
+            VALUE "ProductName", "@REMMINA_APP_NAME@\0"
             VALUE "ProductVersion", "@Remmina_VERSION@\0"
         END
     END

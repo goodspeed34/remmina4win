@@ -225,19 +225,60 @@ void remmina_pref_file_load_colors(GKeyFile *gkeyfile, RemminaColorPref *color_p
 extern gboolean disablenews;
 extern gboolean disablestats;
 
+#ifdef G_OS_WIN32
+static void remmina_pref_import_windows_port(void)
+{
+	g_autofree gchar *legacy_dir = g_build_filename(g_get_user_config_dir(), "remmina", NULL);
+	g_autofree gchar *new_dir = g_build_filename(g_get_user_config_dir(), REMMINA_USER_DIR, NULL);
+	g_autofree gchar *legacy_pref = g_build_filename(legacy_dir, "remmina.pref", NULL);
+	g_autofree gchar *new_pref = g_build_filename(new_dir, "remmina.pref", NULL);
+	g_autoptr(GKeyFile) keyfile = g_key_file_new();
+
+	if (g_file_test(new_pref, G_FILE_TEST_EXISTS) ||
+	    !g_key_file_load_from_file(keyfile, legacy_pref, G_KEY_FILE_KEEP_COMMENTS, NULL) ||
+	    g_mkdir_with_parents(new_dir, 0750) != 0)
+		return;
+
+	g_autofree gchar *data_path = g_key_file_get_string(keyfile, "remmina_pref", "datadir_path", NULL);
+	if (!data_path || !*data_path) {
+		g_autofree gchar *legacy_data = g_build_filename(g_get_user_data_dir(), "remmina", NULL);
+		g_autoptr(GDir) dir = g_dir_open(legacy_data, 0, NULL);
+		const gchar *filename;
+		while (dir && (filename = g_dir_read_name(dir))) {
+			if (g_str_has_suffix(filename, ".remmina")) {
+				g_key_file_set_string(keyfile, "remmina_pref", "datadir_path", legacy_data);
+				break;
+			}
+		}
+	}
+
+	if (!g_key_file_save_to_file(keyfile, new_pref, NULL))
+		return;
+	const gchar *files[] = { "remmina.colors", "remmina.keymap" };
+	for (guint i = 0; i < G_N_ELEMENTS(files); i++) {
+		g_autofree gchar *source = g_build_filename(legacy_dir, files[i], NULL);
+		g_autofree gchar *target = g_build_filename(new_dir, files[i], NULL);
+		remmina_pref_file_do_copy(source, target);
+	}
+}
+#endif
+
 void remmina_pref_init(void)
 {
 	TRACE_CALL(__func__);
+#ifdef G_OS_WIN32
+	remmina_pref_import_windows_port();
+#endif
 	GKeyFile *gkeyfile;
 	gchar *remmina_dir, *remmina_pref_path, *user_config_path;
 	const gchar *filename = "remmina.pref";
 	const gchar *colors_filename = "remmina.colors";
 	g_autofree gchar *remmina_colors_file = NULL;
 	GDir *dir;
-	const gchar *legacy = ".remmina";
+	const gchar *legacy = "." REMMINA_USER_DIR;
 	int i;
 
-	remmina_dir = g_build_path("/", g_get_user_config_dir(), "remmina", NULL);
+	remmina_dir = g_build_path("/", g_get_user_config_dir(), REMMINA_USER_DIR, NULL);
 	/* Create the XDG_CONFIG_HOME directory */
 	g_mkdir_with_parents(remmina_dir, 0750);
 
@@ -249,7 +290,7 @@ void remmina_pref_init(void)
 		dir = g_dir_open(remmina_dir, 0, NULL);
 		remmina_pref_path = g_build_path("/", remmina_dir, filename, NULL);
 		user_config_path = g_build_path("/", g_get_user_config_dir(),
-				     "remmina", filename, NULL);
+				     REMMINA_USER_DIR, filename, NULL);
 		remmina_pref_file_do_copy(remmina_pref_path, user_config_path);
 		g_dir_close(dir);
 		g_free(remmina_pref_path);
@@ -261,13 +302,13 @@ void remmina_pref_init(void)
 
 	g_free(remmina_dir), remmina_dir = NULL;
 	for (i = 0; dirs[i] != NULL; ++i) {
-		remmina_dir = g_build_path("/", dirs[i], "remmina", NULL);
+		remmina_dir = g_build_path("/", dirs[i], REMMINA_USER_DIR, NULL);
 		if (g_file_test(remmina_dir, G_FILE_TEST_IS_DIR)) {
 			dir = g_dir_open(remmina_dir, 0, NULL);
 			while ((filename = g_dir_read_name(dir)) != NULL) {
 				remmina_pref_path = g_build_path("/", remmina_dir, filename, NULL);
 				user_config_path = g_build_path("/", g_get_user_config_dir(),
-							"remmina", filename, NULL);
+							REMMINA_USER_DIR, filename, NULL);
 				remmina_pref_file_do_copy(remmina_pref_path, user_config_path);
 				g_free(remmina_pref_path);
 				g_free(user_config_path);
@@ -285,7 +326,7 @@ void remmina_pref_init(void)
 	if (remmina_dir != NULL)
 		g_free(remmina_dir), remmina_dir = NULL;
 	remmina_dir = g_build_path("/", g_get_user_config_dir(),
-				   "remmina", NULL);
+				   REMMINA_USER_DIR, NULL);
 
 	remmina_pref_file = g_strdup_printf("%s/remmina.pref", remmina_dir);
 	/* remmina.colors */

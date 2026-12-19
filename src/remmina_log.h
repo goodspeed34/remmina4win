@@ -41,7 +41,11 @@
 
 G_BEGIN_DECLS
 
+#ifdef G_OS_WIN32
+#define LOG_FILE_NAME "remmina4win_log_file.log"
+#else
 #define LOG_FILE_NAME "remmina_log_file.log"
+#endif
 #define REMMINA_INFO(fmt, ...)     _remmina_info(fmt, ## __VA_ARGS__)
 #define REMMINA_MESSAGE(fmt, ...)  _remmina_message(fmt, ## __VA_ARGS__)
 #define REMMINA_DEBUG(fmt, ...)    _remmina_debug(__func__, fmt, ## __VA_ARGS__)

@@ -586,6 +586,15 @@ GtkBuilder* remmina_public_gtk_builder_new_from_resource(gchar *resource)
 		g_print("Error adding build from resource. Error: %s", err->message);
 		g_error_free(err);
 	}
+#ifdef G_OS_WIN32
+	GSList *objects = gtk_builder_get_objects(builder);
+	for (GSList *item = objects; item; item = item->next) {
+		if (GTK_IS_WINDOW(item->data) &&
+		    g_strcmp0(gtk_window_get_icon_name(GTK_WINDOW(item->data)), "org.remmina.Remmina") == 0)
+			gtk_window_set_icon_name(GTK_WINDOW(item->data), REMMINA_APP_ID);
+	}
+	g_slist_free(objects);
+#endif
 	return builder;
 }
 

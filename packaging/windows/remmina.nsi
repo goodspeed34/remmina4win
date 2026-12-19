@@ -8,10 +8,10 @@ Unicode true
   !define APP_ID "Remmina4Win"
 !endif
 !ifndef APP_NAME
-  !define APP_NAME "Remmina for Windows"
+  !define APP_NAME "Remmina4Win"
 !endif
 !ifndef APP_DIR
-  !define APP_DIR "Remmina"
+  !define APP_DIR "Remmina4Win"
 !endif
 !define SETTINGS_KEY "Software\${APP_ID}"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
@@ -30,9 +30,9 @@ ShowUninstDetails show
 
 VIProductVersion "${APP_FILE_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
-VIAddVersionKey /LANG=1033 "CompanyName" "Remmina contributors"
-VIAddVersionKey /LANG=1033 "FileDescription" "Remmina Windows installer"
-VIAddVersionKey /LANG=1033 "LegalCopyright" "Remmina contributors"
+VIAddVersionKey /LANG=1033 "CompanyName" "Remmina4Win contributors"
+VIAddVersionKey /LANG=1033 "FileDescription" "Remmina4Win installer"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Remmina4Win contributors"
 VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"
 
@@ -97,14 +97,14 @@ valid_directory:
   Return
 
 different_location:
-  MessageBox MB_ICONEXCLAMATION|MB_OK "Upgrade Remmina in its existing installation folder, or uninstall it first to change the location." /SD IDOK
+  MessageBox MB_ICONEXCLAMATION|MB_OK "Upgrade Remmina4Win in its existing installation folder, or uninstall it first to change the location." /SD IDOK
   Abort
 invalid_directory:
-  MessageBox MB_ICONEXCLAMATION|MB_OK "Choose an empty directory or the existing Remmina installation folder." /SD IDOK
+  MessageBox MB_ICONEXCLAMATION|MB_OK "Choose an empty directory or the existing Remmina4Win installation folder." /SD IDOK
   Abort
 FunctionEnd
 
-Section "Remmina (required)" SecMain
+Section "Remmina4Win (required)" SecMain
   SectionIn RO
   Call ValidateDirectory
   ${If} $ExistingInstall == 1
@@ -112,7 +112,7 @@ Section "Remmina (required)" SecMain
     ExecWait '"$INSTDIR\Uninstall.exe" /S _?=$INSTDIR' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-      MessageBox MB_ICONSTOP|MB_OK "The existing Remmina installation could not be removed. Close Remmina and retry." /SD IDOK
+      MessageBox MB_ICONSTOP|MB_OK "The existing Remmina4Win installation could not be removed. Close Remmina4Win and retry." /SD IDOK
       SetErrorLevel 2
       Abort
     ${EndIf}
@@ -127,24 +127,25 @@ Section "Remmina (required)" SecMain
 
   SetOutPath "$INSTDIR\bin"
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  CreateShortCut "$SMPROGRAMS\${APP_NAME}\Remmina.lnk" "$INSTDIR\bin\remmina.exe"
+  CreateShortCut "$SMPROGRAMS\${APP_NAME}\Remmina4Win.lnk" "$INSTDIR\bin\remmina.exe"
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
 
   WriteRegStr HKCU "${SETTINGS_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${APP_VERSION}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Remmina contributors"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Remmina4Win contributors"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\bin\remmina.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://remmina.org/"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/goodspeed34/remmina4win"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "HelpLink" "https://github.com/goodspeed34/remmina4win/issues"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   SectionGetSize ${SecMain} $0
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" $0
 
-  WriteRegStr HKCU "Software\Classes\${PROFILE_ID}" "" "Remmina connection profile"
+  WriteRegStr HKCU "Software\Classes\${PROFILE_ID}" "" "Remmina4Win connection profile"
   WriteRegStr HKCU "Software\Classes\${PROFILE_ID}\DefaultIcon" "" '"$INSTDIR\bin\remmina.exe",0'
   WriteRegStr HKCU "Software\Classes\${PROFILE_ID}\shell\open\command" "" '"$INSTDIR\bin\remmina.exe" -c "%1"'
   WriteRegStr HKCU "Software\Classes\.remmina\OpenWithProgids" "${PROFILE_ID}" ""
@@ -174,7 +175,7 @@ Section /o "Desktop shortcut" SecDesktop
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The native Remmina client, RDP, VNC and SPICE plugins, and runtime libraries."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The native Remmina4Win client, RDP, VNC and SPICE plugins, and runtime libraries."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCompact} "Use fast, transparent Windows compression to save disk space. Available on NTFS."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Add a shortcut to the desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -199,7 +200,7 @@ check_cli:
 unlocked:
   Return
 running:
-  MessageBox MB_ICONEXCLAMATION|MB_OK "Close Remmina before uninstalling or upgrading." /SD IDOK
+  MessageBox MB_ICONEXCLAMATION|MB_OK "Close Remmina4Win before uninstalling or upgrading." /SD IDOK
   SetErrorLevel 2
   Abort
 FunctionEnd
@@ -213,7 +214,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 
-  Delete "$SMPROGRAMS\${APP_NAME}\Remmina.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Remmina4Win.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}\Uninstall.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
   Delete "$DESKTOP\${APP_NAME}.lnk"
@@ -226,7 +227,7 @@ Section "Uninstall"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   Goto uninstall_done
 uninstall_failed:
-  MessageBox MB_ICONSTOP|MB_OK "Some Remmina files could not be removed. Close applications using them and retry." /SD IDOK
+  MessageBox MB_ICONSTOP|MB_OK "Some Remmina4Win files could not be removed. Close applications using them and retry." /SD IDOK
   SetErrorLevel 2
   Abort
 uninstall_done:

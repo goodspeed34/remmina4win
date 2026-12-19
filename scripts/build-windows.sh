@@ -10,7 +10,7 @@ source_dir=$(cd "$(dirname "$0")/.." && pwd)
 cd "$source_dir"
 prefix=${MINGW_PREFIX:-/mingw64}
 build_dir=${1:-build/mingw64-release}
-stage_dir=${2:-build/windows-x64}
+stage_dir=${2:-build/remmina4win-x64}
 
 if [[ -e $stage_dir || -e $stage_dir.zip || -e $stage_dir-setup.exe ]]; then
     echo "Choose a new staging directory: $stage_dir already exists." >&2
@@ -27,7 +27,8 @@ cmake -S "$source_dir" -B "$build_dir" -G Ninja \
     -DCMAKE_PREFIX_PATH="$(cygpath -m "$prefix")" \
     -DCMAKE_INSTALL_PREFIX="$(cygpath -m "$stage_dir")" \
     -DWITH_FREERDP3=ON -DWITH_LIBVNCSERVER=ON -DWITH_SPICE=ON \
-    -DWITH_SSE2=ON -DWITH_TRACE_CALLS=OFF -DWITH_WINDOWS_TESTS=OFF
+    -DWITH_SSE2=ON -DWITH_TRACE_CALLS=OFF -DWITH_WINDOWS_TESTS=OFF \
+    -DWITH_NEWS=OFF -DWITH_STATS=OFF -DWITH_TIP=OFF
 cmake --build "$build_dir" --parallel "${JOBS:-4}"
 cmake --install "$build_dir" --component Unspecified --strip
 

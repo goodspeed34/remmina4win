@@ -19,6 +19,12 @@
 
 #define REMMINA_APP_ID		 "${REMMINA_APP_ID}"
 #define REMMINA_CLASS_ID	 "${REMMINA_CLASS_ID}"
+#define REMMINA_APP_NAME	 "${REMMINA_APP_NAME}"
+#define REMMINA_USER_DIR	 "${REMMINA_USER_DIR}"
+
+#ifdef _WIN32
+#define REMMINA_PROJECT_URL "https://github.com/goodspeed34/remmina4win"
+#endif
 
 #define VERSION			"${Remmina_VERSION}"
 #define REMMINA_GIT_REVISION	"${REMMINA_GIT_REVISION}"
