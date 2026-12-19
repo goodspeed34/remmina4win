@@ -83,6 +83,7 @@ typedef struct _RemminaPluginVncData {
 	gboolean		connected;
 	/* Whether the vnc process is running */
 	gboolean		running;
+	gboolean		closing;
 	/* Whether the initialization calls the authentication process */
 	gboolean		auth_called;
 	/* Whether it is the first attempt for authentication. Only first attempt will try to use cached credentials */
@@ -96,7 +97,7 @@ typedef struct _RemminaPluginVncData {
 	guint			queuedraw_handler;
 
 	gulong			clipboard_handler;
-	GDateTime		*clipboard_timer;
+	gchar			*clipboard_text;
 
 	cairo_surface_t *	queuecursor_surface;
 	gint			queuecursor_x, queuecursor_y;
