@@ -4,6 +4,14 @@ add_dependencies(wincred_smoke remmina-plugin-wincred)
 add_test(NAME windows_credentials COMMAND wincred_smoke $<TARGET_FILE:remmina-plugin-wincred>)
 set_tests_properties(windows_credentials PROPERTIES SKIP_RETURN_CODE 77)
 
+if(TARGET remmina-plugin-spice)
+  add_executable(spice_file_smoke spice_file_smoke.c)
+  target_link_libraries(spice_file_smoke ${GTK_LIBRARIES})
+  add_dependencies(spice_file_smoke remmina-plugin-spice)
+  add_test(NAME windows_spice_connection_files
+    COMMAND spice_file_smoke $<TARGET_FILE:remmina-plugin-spice>)
+endif()
+
 if(CMAKE_OBJDUMP)
   add_test(NAME windows_executable_subsystems
     COMMAND ${CMAKE_COMMAND}

@@ -91,8 +91,19 @@ RemminaFile *remmina_spice_file_import(RemminaFilePlugin *plugin, const gchar *f
 	if ((type && g_ascii_strcasecmp(type, "spice") != 0) || !host || !*host)
 		return NULL;
 
-	gint tls_port = g_key_file_get_integer(keyfile, group, "tls-port", NULL);
-	gint port = g_key_file_get_integer(keyfile, group, "port", NULL);
+	g_autoptr(GError) error = NULL;
+	gboolean has_tls_port = g_key_file_has_key(keyfile, group, "tls-port", NULL);
+	gboolean has_port = g_key_file_has_key(keyfile, group, "port", NULL);
+	gint tls_port = has_tls_port ?
+		g_key_file_get_integer(keyfile, group, "tls-port", &error) : -1;
+	if (error || tls_port < -1 || tls_port > 65535)
+		return NULL;
+	gint port = has_port ?
+		g_key_file_get_integer(keyfile, group, "port", &error) : -1;
+	if (error || port < -1 || port > 65535)
+		return NULL;
+	if ((has_port || has_tls_port) && port <= 0 && tls_port <= 0 && !g_str_has_prefix(host, "unix://"))
+		return NULL;
 	gboolean tls = tls_port > 0 && tls_port <= 65535;
 	if (tls)
 		port = tls_port;
@@ -135,67 +146,6 @@ RemminaFile *remmina_spice_file_import(RemminaFilePlugin *plugin, const gchar *f
 	return remminafile;
 }
 
-static gboolean remmina_spice_file_export_channel(RemminaFile *remminafile, FILE *fp)
-{
-	TRACE_CALL(__func__);
-    const gchar *unix_string = "unix://";
-	int w;
-
-	fprintf(fp, "[virt-viewer]\r\n");
-    fprintf(fp, "type=spice\r\n");
-    const gchar* cs = remmina_plugin_service->file_get_string(remminafile, "server");
-    if (cs){
-        if(strncmp(cs, unix_string, strlen(unix_string)) == 0){
-            fprintf(fp, "host=%s\r\n", cs);
-        }
-        else {
-            g_autofree gchar* s = g_strdup(cs);
-            if (s) {
-                const gchar* host = s;
-                gchar* sep = strchr(s, ':');
-                const gchar* port = NULL;
-                if (sep) {
-                    *sep++ = '\0';
-                    port = sep;
-                }
-                if (port){
-                    fprintf(fp, "host=%s\r\n", host);
-                    fprintf(fp, "%s=%s\r\n",
-                            remmina_plugin_service->file_get_int(remminafile, "usetls", FALSE) ? "tls-port" : "port", port);
-                }
-                else{
-                    fprintf(fp, "host=%s\r\n", host);
-                }
-            }
-        }
-        
-    }
-
-    w = remmina_plugin_service->file_get_int(remminafile, "viewmode", 0);
-    if (w >= 2){
-         fprintf(fp, "fullscreen=%d\r\n", 1);
-    }
-    else{
-        fprintf(fp, "fullscreen=%d\r\n", 0);
-    }
-    cs = remmina_plugin_service->file_get_string(remminafile, "username");
-    if (cs) {
-        fprintf(fp, "username=%s\r\n", cs);
-    }
-    cs = remmina_plugin_service->file_get_string(remminafile, "name");
-    if (cs) {
-        fprintf(fp, "title=%s\r\n", cs);
-    }
-    cs = remmina_plugin_service->file_get_string(remminafile, "proxy");
-    if (cs) {
-        fprintf(fp, "proxy=%s\r\n", cs);
-    }
-    
-
-	return TRUE;
-}
-
-
 gboolean remmina_spice_file_export_test(RemminaFilePlugin *plugin, RemminaFile *remminafile)
 {
 	TRACE_CALL(__func__);
@@ -210,18 +160,49 @@ gboolean remmina_spice_file_export_test(RemminaFilePlugin *plugin, RemminaFile *
 gboolean remmina_spice_file_export(RemminaFilePlugin *plugin, RemminaFile *remminafile, const gchar *to_file)
 {
 	TRACE_CALL(__func__);
-	FILE *fp;
-	gboolean ret;
-
-	fp = g_fopen(to_file, "w+");
-
-	if (fp == NULL) {
-		g_print("Failed to export %s\n", to_file);
+	const gchar *group = "virt-viewer";
+	const gchar *server = remmina_plugin_service->file_get_string(remminafile, "server");
+	g_autoptr(GKeyFile) keyfile = g_key_file_new();
+	if (!server || !*server)
 		return FALSE;
+
+	g_key_file_set_string(keyfile, group, "type", "spice");
+	if (g_str_has_prefix(server, "unix://")) {
+		g_key_file_set_string(keyfile, group, "host", server);
+	} else {
+		g_autoptr(GSocketConnectable) address = g_network_address_parse(server, 5900, NULL);
+		if (!address || !g_network_address_get_port(G_NETWORK_ADDRESS(address)))
+			return FALSE;
+		g_key_file_set_string(keyfile, group, "host", g_network_address_get_hostname(G_NETWORK_ADDRESS(address)));
+		g_key_file_set_integer(keyfile, group,
+			remmina_plugin_service->file_get_int(remminafile, "usetls", FALSE) ? "tls-port" : "port",
+			g_network_address_get_port(G_NETWORK_ADDRESS(address)));
 	}
 
-	ret = remmina_spice_file_export_channel(remminafile, fp);
-	fclose(fp);
+	g_key_file_set_integer(keyfile, group, "fullscreen",
+		remmina_plugin_service->file_get_int(remminafile, "viewmode", 0) >= 2);
+	const gchar *fields[][2] = {
+		{ "username", "username" },
+		{ "title", "name" },
+		{ "proxy", "proxy" },
+		{ "ca", "spice_ca" },
+		{ "host-subject", "spice_cert_subject" }
+	};
+	for (gsize i = 0; i < G_N_ELEMENTS(fields); i++) {
+		const gchar *value = remmina_plugin_service->file_get_string(remminafile, fields[i][1]);
+		if (value && *value)
+			g_key_file_set_string(keyfile, group, fields[i][0], value);
+	}
+	const gchar *cacert = remmina_plugin_service->file_get_string(remminafile, "cacert");
+	if (remmina_plugin_service->file_get_int(remminafile, "usetls", FALSE) && cacert && *cacert &&
+	    !g_key_file_has_key(keyfile, group, "ca", NULL)) {
+		g_autofree gchar *certificate = NULL;
+		if (!g_file_get_contents(cacert, &certificate, NULL, NULL))
+			return FALSE;
+		g_key_file_set_string(keyfile, group, "ca", certificate);
+	}
 
-	return ret;
+	gsize length;
+	g_autofree gchar *data = g_key_file_to_data(keyfile, &length, NULL);
+	return g_file_set_contents(to_file, data, length, NULL);
 }
