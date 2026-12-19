@@ -190,6 +190,16 @@ static gboolean check_for_endianness(void)
 	return (int)*c;
 }
 
+static void remmina_plugin_vnc_notify_event(RemminaPluginVncData *gpdata)
+{
+#ifdef G_OS_WIN32
+	send(gpdata->vnc_event_pipe[1], "\0", 1, 0);
+#else
+	if (write(gpdata->vnc_event_pipe[1], "\0", 1) < 0 && errno != EAGAIN)
+		g_debug("VNC event notification failed: %s", g_strerror(errno));
+#endif
+}
+
 static void remmina_plugin_vnc_event_push(RemminaProtocolWidget *gp, gint event_type, gpointer p1, gpointer p2, gpointer p3)
 {
 	TRACE_CALL(__func__);
@@ -220,12 +230,7 @@ static void remmina_plugin_vnc_event_push(RemminaProtocolWidget *gp, gint event_
 	g_queue_push_tail(gpdata->vnc_event_queue, event);
 	pthread_mutex_unlock(&gpdata->vnc_event_queue_mutex);
 
-#ifdef G_OS_WIN32
-	send(gpdata->vnc_event_pipe[1], "\0", 1, 0);
-#else
-	if (write(gpdata->vnc_event_pipe[1], "\0", 1) < 0 && errno != EAGAIN)
-		g_debug("VNC event notification failed: %s", g_strerror(errno));
-#endif
+	remmina_plugin_vnc_notify_event(gpdata);
 }
 
 static void remmina_plugin_vnc_event_free(RemminaPluginVncEvent *event)
@@ -1180,8 +1185,10 @@ static gboolean remmina_plugin_vnc_incoming_connection(RemminaProtocolWidget *gp
 
 	FD_ZERO(&fds);
 	FD_SET(gpdata->listen_sock, &fds);
+	FD_SET(gpdata->vnc_event_pipe[0], &fds);
 
-	if (select((int)(gpdata->listen_sock + 1), &fds, NULL, NULL, NULL) <= 0) {
+	if (select((int)(MAX(gpdata->listen_sock, gpdata->vnc_event_pipe[0]) + 1), &fds, NULL, NULL, NULL) <= 0 ||
+	    !gpdata->connected || !FD_ISSET(gpdata->listen_sock, &fds)) {
 		rfbCloseSocket(gpdata->listen_sock);
 		return FALSE;
 	}
@@ -1239,6 +1246,8 @@ static gboolean remmina_plugin_vnc_main_loop(RemminaProtocolWidget *gp)
 			return TRUE;
 		goto disconnected;
 	}
+	if (!gpdata->connected)
+		return FALSE;
 
 	if (FD_ISSET(gpdata->vnc_event_pipe[0], &fds))
 		remmina_plugin_vnc_process_vnc_event(gp);
@@ -1357,7 +1366,15 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 			else
 				cl->listenPort = remmina_plugin_service->file_get_int(remminafile, "listenport", 5500);
 
-			remmina_plugin_vnc_incoming_connection(gp, cl);
+			if (!remmina_plugin_vnc_incoming_connection(gp, cl)) {
+				if (gpdata->connected)
+					remmina_plugin_service->protocol_plugin_set_error(gp, _("Could not accept the incoming VNC connection."));
+				rfbClientCleanup(cl);
+				g_free(host);
+				cl = NULL;
+				gpdata->connected = FALSE;
+				break;
+			}
 		} else {
 			if (strstr(host, "unix://") == host) {
 				cl->serverHost = g_strdup(host + strlen("unix://"));
@@ -1946,6 +1963,17 @@ static gboolean remmina_plugin_vnc_close_connection(RemminaProtocolWidget *gp)
 	gpdata->connected = FALSE;
 
 	if (gpdata->thread) {
+		remmina_plugin_vnc_notify_event(gpdata);
+		if (gpdata->client) {
+			rfbClient *cl = gpdata->client;
+			if (cl->sock != RFB_INVALID_SOCKET) {
+#ifdef G_OS_WIN32
+				shutdown(cl->sock, SD_BOTH);
+#else
+				shutdown(cl->sock, SHUT_RDWR);
+#endif
+			}
+		}
 		pthread_cancel(gpdata->thread);
 		pthread_join(gpdata->thread, NULL);
 		gpdata->thread = 0;
