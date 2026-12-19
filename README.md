@@ -1,56 +1,27 @@
-[![](https://img.shields.io/liberapay/receives/Remmina.svg?logo=liberapay)](https://liberapay.com/Remmina/donate)
-[![](https://img.shields.io/liberapay/patrons/remmina.svg?logo=liberapay)](https://liberapay.com/Remmina/donate)
-[![](https://opencollective.com/remmina/tiers/badge.svg)](https://opencollective.com/remmina)
-[![Build Status](https://gitlab.com/Remmina/Remmina/badges/master/pipeline.svg)](https://gitlab.com/Remmina/Remmina/pipelines)
-[![Translation status](https://hosted.weblate.org/widgets/remmina/-/remmina/svg-badge.svg)](https://hosted.weblate.org/engage/remmina/?utm_source=widget)
-[![remmina](https://snapcraft.io//remmina/badge.svg)](https://snapcraft.io/remmina)
+# Remmina4Win
 
-## Remmina remote desktop client
+![Remmina4Win](packaging/windows/remmina4win-128.png)
 
-*Use other desktops remotely, from a tiny screen or large monitors.*
+Remmina4Win is an independent native Windows port of the GPL-licensed [Remmina remote desktop client](https://gitlab.com/Remmina/Remmina). It runs on 64-bit Windows 10 and later and supports RDP, VNC and SPICE.
 
+The project retains the upstream architecture and protocol plugins, with Windows-specific integration, a native credential backend, a relocatable runtime, a portable ZIP and an NSIS installer.
 
-* RDP, VNC, SPICE, X2Go, SSH, WWW (HTTP protocol) and EXEC network protocols are supported.
-* Written in GTK, with a port to Qt underway.
-* Released as "remmina" (the main program) and "remmina-plugins".
+## Build and install
 
-### Installation
+Follow the [Windows build instructions](README.windows.md) using MSYS2 MINGW64.
 
-[How to install Remmina](https://remmina.org/how-to-install-remmina/),
-editable on [the wiki](https://gitlab.com/Remmina/Remmina/-/wikis/home).
+```sh
+bash scripts/build-windows.sh
+```
 
-For native Windows builds, see [Remmina for Windows (MINGW64)](README.windows.md).
+The build creates a portable ZIP and a per-user Windows installer. Both include the required runtime libraries, so the target Windows computer does not need MSYS2.
 
-### Configuration
+## Support and contribution
 
-Set up everything from the graphical interface, or from $HOME/.config/remmina
+Report Windows-specific issues and feature requests in the [Remmina4Win issue tracker](https://github.com/goodspeed34/remmina4win/issues). Include the revision reported by `remmina-cli.exe --full-version` and the protocol and server versions involved.
 
-### Contributing
+See [Repository Guidelines](AGENTS.md) and [upstream contributing guidelines](CONTRIBUTING.md). Upstream platform-independent fixes should remain suitable for submission to Remmina.
 
-1. Fork it
-2. Create your feature branch (`git checkout -b my-new-feature`)
-3. Commit your changes (`git commit -am 'Add some feature'`)
-4. Push to the branch (`git push origin my-new-feature`)
-5. Create a new merge request
+## License and attribution
 
-There are [other ways](CONTRIBUTING.md) to contribute too, get in contact on IRC (#remmina on libera.chat), or on [Matrix](https://riot.im/app/#/group/+remmina:matrix.org).
-
-### Donations
-
-This is the website [donation page](https://remmina.org/wp/donations/).
-[THANKS](THANKS.md) is a list of supporters.
-
-### Authors
-
-Maintained by [Hiroyuki Tanaka](https://gitlab.com/myheroyuki), [Antenore Gatta](https://gitlab.com/antenore), [Giovanni Panozzo](https://gitlab.com/giox069) and [Allan Nordhøy](https://gitlab.com/kingu).
-Add yourself in [AUTHORS](AUTHORS) if you have contributed.
-
-### Resources
-
- * [Website](https://www.remmina.org/)
- * IRC room on libera.chat, in the #remmina channel, you can also use a [web client](https://web.libera.chat/?nick=remminer|?#remmina).
-
-### License
-
-Copylefted libre software, licensed [GPLv2+](https://gitlab.com/Remmina/Remmina/blob/master/COPYING). \
-Initially developed by [Vic Lee](https://github.com/llyzs).
+Remmina4Win is based on Remmina, with the original contributors credited in [AUTHORS](AUTHORS). It is distributed under [GPL-2.0-or-later](COPYING), with the [OpenSSL exception](LICENSE.OpenSSL) and applicable third-party licenses preserved. Remmina4Win is maintained independently of the upstream Remmina project.

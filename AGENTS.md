@@ -2,9 +2,9 @@
 
 ## Porting Goals and Upstream
 
-Deliver a native 64-bit Microsoft Windows port of Remmina using MSYS2 MINGW64, with working RDP, VNC and SPICE plugins. Preserve Remmina's existing architecture and upstream-quality code.
+Deliver Remmina4Win, a native 64-bit Microsoft Windows port of Remmina using MSYS2 MINGW64, with working RDP, VNC and SPICE plugins. Preserve Remmina's existing architecture and upstream-quality code.
 
-Base porting branches on the official [Remmina repository](https://gitlab.com/Remmina/Remmina)'s default branch (`master`). Preserve upstream Git history and record the starting revision. Keep platform-specific behavior isolated, prefer portable GLib/GTK APIs and CMake feature checks, and preserve functionality on existing platforms.
+Base porting branches on the official [Remmina repository](https://gitlab.com/Remmina/Remmina)'s default branch (`master`). Preserve upstream Git history and record the starting revision. Keep platform-specific behavior isolated, prefer portable GLib/GTK APIs and CMake feature checks, and preserve functionality on existing platforms. Route Windows support to the Remmina4Win GitHub repository and leave upstream service integration disabled in the Windows build.
 
 ## Project Structure
 
@@ -40,7 +40,7 @@ Follow upstream `.uncrustify-remmina.cfg` and neighboring code. Use eight-column
 
 ## Testing
 
-Build cleanly on Windows and verify existing Unix builds. Enable `-DWITH_WINDOWS_TESTS=ON` and run `ctest --test-dir build --output-on-failure`. Smoke-test startup, profile persistence, RDP and VNC authentication, rendering, input, clipboard, disconnect, and reconnection against servers. Record the environments and results.
+Build cleanly on Windows and verify existing Unix builds. Enable `-DWITH_WINDOWS_TESTS=ON` and run `ctest --test-dir build --output-on-failure`. Smoke-test startup, profile persistence, RDP, VNC and SPICE authentication, rendering, input, clipboard, disconnect, and reconnection against servers. Record the environments and results.
 
 ## Git and Merge Requests
 
