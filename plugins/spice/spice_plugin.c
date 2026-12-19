@@ -34,6 +34,7 @@
 
 #include "spice_plugin.h"
 #include "spice_file.h"
+#include "src/remmina_paths.h"
 #include <channel-display.h>
 #include <glib.h>
 #include <glib-object.h>
@@ -61,10 +62,18 @@ static void remmina_plugin_spice_update_scale_mode(RemminaProtocolWidget *);
 static void remmina_plugin_spice_channel_open_fd_cb(SpiceChannel *channel, gint tls G_GNUC_UNUSED, RemminaProtocolWidget *);
 static gboolean send_key_strokes(gpointer data);
 
+static void remmina_plugin_spice_key_stroke_free(gpointer data)
+{
+	KeyStrokeData *stroke = data;
+	g_free(stroke->keystrokes);
+	g_free(stroke);
+}
+
 void remmina_plugin_spice_select_usb_devices(RemminaProtocolWidget *);
 #ifdef SPICE_GTK_CHECK_VERSION
 #  if SPICE_GTK_CHECK_VERSION(0, 31, 0)
 void remmina_plugin_spice_file_transfer_new_cb(SpiceMainChannel *, SpiceFileTransferTask *, RemminaProtocolWidget *);
+void remmina_plugin_spice_file_transfer_close(RemminaProtocolWidget *);
 #  endif        /* SPICE_GTK_CHECK_VERSION(0, 31, 0) */
 #endif          /* SPICE_GTK_CHECK_VERSION */
 
@@ -239,34 +248,35 @@ static gboolean remmina_plugin_spice_close_connection(RemminaProtocolWidget *gp)
 	TRACE_CALL(__func__);
 	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
 
-	if(gpdata->keys_queue) {
-		g_async_queue_unref(gpdata->keys_queue);
+	if (gpdata->closing)
+		return FALSE;
+	gpdata->closing = TRUE;
+	if (gpdata->keys_source) {
+		g_source_remove(gpdata->keys_source);
+		gpdata->keys_source = 0;
 	}
-
-	if (gpdata->main_channel) {
-		g_signal_handlers_disconnect_by_func(gpdata->main_channel,
-			G_CALLBACK(remmina_plugin_spice_main_channel_event_cb),
-			gp);
-		g_signal_handlers_disconnect_by_func(gpdata->main_channel,
-			G_CALLBACK(remmina_plugin_spice_agent_connected_event_cb),
-			gp);
-	}
-
-	if (gpdata->session) {
-		spice_session_disconnect(gpdata->session);
-		g_object_unref(gpdata->session);
-		gpdata->session = NULL;
-		g_clear_pointer(&gpdata->unixPath, g_free);
-		remmina_plugin_service->protocol_plugin_signal_connection_closed(gp);
-	}
+	g_clear_pointer(&gpdata->keys_queue, g_async_queue_unref);
 
 #ifdef SPICE_GTK_CHECK_VERSION
 #  if SPICE_GTK_CHECK_VERSION(0, 31, 0)
-	if (gpdata->file_transfers) {
-		g_hash_table_unref(gpdata->file_transfers);
+	remmina_plugin_spice_file_transfer_close(gp);
+#  endif
+#endif
+
+	if (gpdata->session) {
+		GList *channels = spice_session_get_channels(gpdata->session);
+		for (GList *channel = channels; channel; channel = channel->next)
+			g_signal_handlers_disconnect_by_data(channel->data, gp);
+		g_list_free(channels);
+		g_signal_handlers_disconnect_by_data(gpdata->session, gp);
+		spice_session_disconnect(gpdata->session);
+		g_clear_object(&gpdata->session);
 	}
-#  endif        /* SPICE_GTK_CHECK_VERSION(0, 31, 0) */
-#endif          /* SPICE_GTK_CHECK_VERSION */
+	gpdata->main_channel = NULL;
+	gpdata->display_channel = NULL;
+	gpdata->display = NULL;
+	g_clear_pointer(&gpdata->unixPath, g_free);
+	remmina_plugin_service->protocol_plugin_signal_connection_closed(gp);
 
 	return FALSE;
 }
@@ -336,7 +346,7 @@ static void update_display_of_channel(SpiceChannel *channel, RemminaProtocolWidg
 		}
 	}
 	if (display != NULL) {
-		g_signal_connect(display, "notify::ready", G_CALLBACK(remmina_plugin_spice_display_ready_cb), gp);
+		g_signal_connect_object(display, "notify::ready", G_CALLBACK(remmina_plugin_spice_display_ready_cb), gp, 0);
 		remmina_plugin_spice_display_ready_cb(G_OBJECT(display), NULL, gp);
 	}
 }
@@ -350,6 +360,8 @@ static void remmina_plugin_spice_channel_new_cb(SpiceSession *session, SpiceChan
 	RemminaFile *remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 
 	g_return_if_fail(gpdata != NULL);
+	if (gpdata->closing)
+		return;
 
 	if(gpdata->isUnix) {
 		g_signal_connect(channel, "open-fd", G_CALLBACK(remmina_plugin_spice_channel_open_fd_cb), gp);
@@ -417,7 +429,7 @@ static gboolean remmina_plugin_spice_ask_auth(RemminaProtocolWidget *gp)
 
 	gint ret;
 	gboolean disablepasswordstoring;
-	gchar *s_password;
+	g_autofree gchar *s_password = NULL;
 	gboolean save;
 
 	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
@@ -432,7 +444,7 @@ static gboolean remmina_plugin_spice_ask_auth(RemminaProtocolWidget *gp)
 		remmina_plugin_service->file_get_string(remminafile, "password"),
 		NULL,
 		NULL);
-	if (ret == GTK_RESPONSE_OK) {
+	if (ret == GTK_RESPONSE_OK && !gpdata->closing && gpdata->session) {
 		s_password = remmina_plugin_service->protocol_plugin_init_get_password(gp);
 		save = remmina_plugin_service->protocol_plugin_init_get_savepassword(gp);
 		if (save) {
@@ -507,6 +519,9 @@ static void remmina_plugin_spice_main_channel_event_cb(SpiceChannel *channel, Sp
 	TRACE_CALL(__func__);
 
 	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
+	if (gpdata->closing)
+		return;
+	g_autoptr(GObject) widget_ref = g_object_ref(G_OBJECT(gp));
 	RemminaFile *remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 	gchar *serverOption = g_strdup(remmina_plugin_service->file_get_string(remminafile, "server"));
 	gchar *message = NULL;
@@ -537,7 +552,8 @@ static void remmina_plugin_spice_main_channel_event_cb(SpiceChannel *channel, Sp
 		break;
 	case SPICE_CHANNEL_ERROR_AUTH:
 		if (remmina_plugin_spice_ask_auth(gp)) {
-			remmina_plugin_spice_open_connection(gp);
+			if (!gpdata->closing && !remmina_plugin_spice_open_connection(gp))
+				remmina_plugin_spice_close_connection(gp);
 		}else{
 			/* Connection is cancelled by the user by clicking cancel on auth panel, close it without showing errors */
 			remmina_plugin_spice_close_connection(gp);
@@ -565,6 +581,9 @@ void remmina_plugin_spice_agent_connected_event_cb(SpiceChannel *channel, Remmin
 {
 	TRACE_CALL(__func__);
 	gboolean connected;
+	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
+	if (gpdata->closing)
+		return;
 
 	g_object_get(channel,
 		"agent-connected", &connected,
@@ -583,11 +602,13 @@ static void remmina_plugin_spice_display_ready_cb(GObject *display, GParamSpec *
 	TRACE_CALL(__func__);
 
 	gboolean ready;
+	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
+	if (gpdata->closing)
+		return;
 
 	g_object_get(display, "ready", &ready, NULL);
 
 	if (ready) {
-		RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
 		RemminaFile *remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 
 		g_signal_handlers_disconnect_by_func(display,
@@ -670,11 +691,11 @@ static void remmina_plugin_spice_keystroke(RemminaProtocolWidget *gp, const guin
 	TRACE_CALL(__func__);
 	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
 
-	g_return_if_fail(gpdata->display != NULL);
+	if (gpdata->closing || !gpdata->display || keylen <= 0)
+		return;
 
 	if(gpdata->keys_queue == NULL) {
-		gpdata->keys_queue = g_async_queue_new();
-		gpdata->is_sending_keys = FALSE;
+		gpdata->keys_queue = g_async_queue_new_full(remmina_plugin_spice_key_stroke_free);
 	}
 
 	KeyStrokeData *key_stroke_data = g_malloc(sizeof(KeyStrokeData));
@@ -683,28 +704,22 @@ static void remmina_plugin_spice_keystroke(RemminaProtocolWidget *gp, const guin
 	memcpy(key_stroke_data->keystrokes, keystrokes, keylen * sizeof(guint));
 	g_async_queue_push(gpdata->keys_queue, key_stroke_data);
 
-	if (!gpdata->is_sending_keys) {
-		gpdata->is_sending_keys = TRUE;
-		g_idle_add(send_key_strokes, (gpointer)gpdata);
-	}
+	if (!gpdata->keys_source)
+		gpdata->keys_source = g_timeout_add(25, send_key_strokes, gpdata);
 }
 
-static gboolean send_key_strokes(gpointer data) {
+static gboolean send_key_strokes(gpointer data)
+{
 	RemminaPluginSpiceData *gpdata = (RemminaPluginSpiceData *)data;
-	if (g_async_queue_length(gpdata->keys_queue) == 0) {
-		gpdata->is_sending_keys = FALSE;
-		return FALSE;
+	KeyStrokeData *key_stroke_data = g_async_queue_try_pop(gpdata->keys_queue);
+	if (!key_stroke_data) {
+		gpdata->keys_source = 0;
+		return G_SOURCE_REMOVE;
 	}
-
-	// Let's be nice here and wait a bit in order to avoid hammering SPICE
-	g_usleep(25000);
-
-	KeyStrokeData *key_stroke_data = g_async_queue_pop(gpdata->keys_queue);
-	spice_display_send_keys(gpdata->display, key_stroke_data->keystrokes, key_stroke_data->keylen, SPICE_DISPLAY_KEY_EVENT_CLICK);
-	g_free(key_stroke_data->keystrokes);
-	g_free(key_stroke_data);
-
-	return TRUE;
+	if (gpdata->display)
+		spice_display_send_keys(gpdata->display, key_stroke_data->keystrokes, key_stroke_data->keylen, SPICE_DISPLAY_KEY_EVENT_CLICK);
+	remmina_plugin_spice_key_stroke_free(key_stroke_data);
+	return G_SOURCE_CONTINUE;
 }
 
 /* Send CTRL+ALT+DEL keys keystrokes to the plugin socket widget */
@@ -1044,7 +1059,8 @@ gboolean remmina_plugin_entry(RemminaPluginService *service)
 	TRACE_CALL(__func__);
 	remmina_plugin_service = service;
 
-	bindtextdomain(GETTEXT_PACKAGE, REMMINA_RUNTIME_LOCALEDIR);
+	g_autofree gchar *locale_dir = remmina_get_runtime_path(REMMINA_RUNTIME_LOCALEDIR);
+	bindtextdomain(GETTEXT_PACKAGE, locale_dir);
 	bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
 
 #ifdef SPICE_GTK_CHECK_VERSION

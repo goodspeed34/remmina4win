@@ -84,7 +84,8 @@ typedef struct _RemminaPluginSpiceData {
 	gchar *			unixPath;
 	gboolean		isUnix;
 	GAsyncQueue *		keys_queue;
-	gboolean 		is_sending_keys;
+	guint			keys_source;
+	gboolean		closing;
 	gboolean 		is_multimonitor;
 
 #ifdef SPICE_GTK_CHECK_VERSION

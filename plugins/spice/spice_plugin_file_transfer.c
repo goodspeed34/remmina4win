@@ -53,6 +53,25 @@ typedef struct _RemminaPluginSpiceXferWidgets {
 static RemminaPluginSpiceXferWidgets * remmina_plugin_spice_xfer_widgets_new(SpiceFileTransferTask *);
 static void remmina_plugin_spice_xfer_widgets_free(RemminaPluginSpiceXferWidgets *widgets);
 
+void remmina_plugin_spice_file_transfer_close(RemminaProtocolWidget *gp)
+{
+	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
+	if (gpdata->file_transfers) {
+		GHashTableIter iter;
+		gpointer task;
+		g_hash_table_iter_init(&iter, gpdata->file_transfers);
+		while (g_hash_table_iter_next(&iter, &task, NULL)) {
+			g_signal_handlers_disconnect_by_data(task, gp);
+			spice_file_transfer_task_cancel(task);
+		}
+		g_clear_pointer(&gpdata->file_transfers, g_hash_table_unref);
+	}
+	if (gpdata->file_transfer_dialog) {
+		gtk_widget_destroy(gpdata->file_transfer_dialog);
+		gpdata->file_transfer_dialog = NULL;
+	}
+}
+
 void remmina_plugin_spice_file_transfer_new_cb(SpiceMainChannel *main_channel, SpiceFileTransferTask *task, RemminaProtocolWidget *gp)
 {
 	TRACE_CALL(__func__);
@@ -60,6 +79,10 @@ void remmina_plugin_spice_file_transfer_new_cb(SpiceMainChannel *main_channel, S
 	GtkWidget *dialog_content;
 	RemminaPluginSpiceXferWidgets *widgets;
 	RemminaPluginSpiceData *gpdata = GET_PLUGIN_DATA(gp);
+	if (gpdata->closing) {
+		spice_file_transfer_task_cancel(task);
+		return;
+	}
 
 	g_signal_connect(task,
 		"finished",
@@ -230,6 +253,7 @@ static void remmina_plugin_spice_file_transfer_finished_cb(SpiceFileTransferTask
 		"remmina-plugin-spice-file-transfer-finished",
 		notification);
 
+	g_signal_handlers_disconnect_by_data(task, gp);
 	g_hash_table_remove(gpdata->file_transfers, task);
 
 	if (!g_hash_table_size(gpdata->file_transfers)) {
