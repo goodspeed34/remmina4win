@@ -539,211 +539,86 @@ gboolean remmina_protocol_widget_plugin_receives_keystrokes(RemminaProtocolWidge
 	return gp->priv->plugin->send_keystrokes ? TRUE : FALSE;
 }
 
-/**
- * Send to the plugin some keystrokes.
- */
-void remmina_protocol_widget_send_keystrokes(RemminaProtocolWidget *gp, GtkMenuItem *widget)
+static void remmina_protocol_widget_send_strokes(RemminaProtocolWidget *gp, const gchar *text)
 {
-	TRACE_CALL(__func__);
-	gchar *keystrokes = g_object_get_data(G_OBJECT(widget), "keystrokes");
-	guint *keyvals;
-	gint i;
-	GdkKeymap *keymap = gdk_keymap_get_for_display(gdk_display_get_default());
-	gunichar character;
-	guint keyval;
-	GdkKeymapKey *keys;
-	gint n_keys;
+	if (!text || !g_utf8_validate(text, -1, NULL) || remmina_protocol_widget_is_closed(gp) ||
+	    !remmina_protocol_widget_plugin_receives_keystrokes(gp))
+		return;
 
-	/* Single keystroke replace */
-	typedef struct _KeystrokeReplace {
-		gchar * search;
-		gchar * replace;
-		guint	keyval;
-	} KeystrokeReplace;
-	/* Special characters to replace */
-	KeystrokeReplace keystrokes_replaces[] =
-	{
-		{ "\\n",  "\n", GDK_KEY_Return	  },
-		{ "\\t",  "\t", GDK_KEY_Tab	  },
-		{ "\\b",  "\b", GDK_KEY_BackSpace },
-		{ "\\e",  "\e", GDK_KEY_Escape	  },
-		{ "\\\\", "\\", GDK_KEY_backslash },
-		{ NULL,	  NULL, 0		  }
+	const struct {
+		const gchar *search;
+		const gchar *replace;
+		guint keyval;
+	} replacements[] = {
+		{ "\\n", "\n", GDK_KEY_Return },
+		{ "\\t", "\t", GDK_KEY_Tab },
+		{ "\\b", "\b", GDK_KEY_BackSpace },
+		{ "\\e", "\e", GDK_KEY_Escape },
+		{ "\\\\", "\\", GDK_KEY_backslash }
 	};
 
-	/* Keystrokes can only be sent to plugins that accepts them */
-	if (remmina_protocol_widget_plugin_receives_keystrokes(gp)) {
-		/* Replace special characters */
-		for (i = 0; keystrokes_replaces[i].replace; i++) {
-			REMMINA_DEBUG("Keystrokes before replacement is \'%s\'", keystrokes);
-			keystrokes = g_strdup(remmina_public_str_replace_in_place(keystrokes,
-										  keystrokes_replaces[i].search,
-										  keystrokes_replaces[i].replace));
-			REMMINA_DEBUG("Keystrokes after replacement is \'%s\'", keystrokes);
-		}
-		gchar *iter = keystrokes;
-		keyvals = (guint *)g_malloc(3);
-		while (TRUE) {
-			/* Process each character in the keystrokes */
-			character = g_utf8_get_char_validated(iter, -1);
-			if (character == 0)
+	g_autofree gchar *keystrokes = g_strdup(text);
+	for (guint i = 0; i < G_N_ELEMENTS(replacements); i++) {
+		gchar *replaced = remmina_public_str_replace(keystrokes, replacements[i].search, replacements[i].replace);
+		g_free(keystrokes);
+		keystrokes = replaced;
+	}
+
+	GdkKeymap *keymap = gdk_keymap_get_for_display(gdk_display_get_default());
+	for (const gchar *iter = keystrokes; *iter; iter = g_utf8_next_char(iter)) {
+		gunichar character = g_utf8_get_char(iter);
+		guint keyval = gdk_unicode_to_keyval(character);
+		guint keyvals[3];
+		gint n_keys = 0;
+		gboolean special = FALSE;
+
+		for (guint i = 0; i < G_N_ELEMENTS(replacements); i++) {
+			if (character == (gunichar)replacements[i].replace[0]) {
+				keyval = replacements[i].keyval;
+				special = TRUE;
 				break;
-			keyval = gdk_unicode_to_keyval(character);
-			/* Replace all the special character with its keyval */
-			for (i = 0; keystrokes_replaces[i].replace; i++) {
-				if (character == keystrokes_replaces[i].replace[0]) {
-					keys = g_new0(GdkKeymapKey, 1);
-					keyval = keystrokes_replaces[i].keyval;
-					/* A special character was generated, no keyval lookup needed */
-					character = 0;
-					break;
-				}
 			}
-			/* Decode character if it’s not a special character */
-			if (character) {
-				/* get keyval without modifications */
-				if (!gdk_keymap_get_entries_for_keyval(keymap, keyval, &keys, &n_keys)) {
-					g_warning("keyval 0x%04x has no keycode!", keyval);
-					iter = g_utf8_find_next_char(iter, NULL);
-					continue;
-				}
-			}
-			/* Add modifier keys */
-			n_keys = 0;
+		}
+
+		if (!special) {
+			GdkKeymapKey *keys;
+			gint n_entries;
+			if (!gdk_keymap_get_entries_for_keyval(keymap, keyval, &keys, &n_entries))
+				continue;
 			if (keys->level & 1)
 				keyvals[n_keys++] = GDK_KEY_Shift_L;
 			if (keys->level & 2)
 				keyvals[n_keys++] = GDK_KEY_Alt_R;
-			keyvals[n_keys++] = keyval;
-			/* Send keystroke to the plugin */
-			gp->priv->plugin->send_keystrokes(gp, keyvals, n_keys);
 			g_free(keys);
-			/* Process next character in the keystrokes */
-			iter = g_utf8_find_next_char(iter, NULL);
 		}
-		g_free(keyvals);
+
+		keyvals[n_keys++] = keyval;
+		gp->priv->plugin->send_keystrokes(gp, keyvals, n_keys);
 	}
-	g_free(keystrokes);
-	return;
 }
 
-/**
- * Send to the plugin some keystrokes from the content of the clipboard
- * This is a copy of remmina_protocol_widget_send_keystrokes but it uses the clipboard content
- * get from remmina_protocol_widget_send_clipboard
- * Probably we don't need the replacement table.
- */
+void remmina_protocol_widget_send_keystrokes(RemminaProtocolWidget *gp, GtkMenuItem *widget)
+{
+	TRACE_CALL(__func__);
+	remmina_protocol_widget_send_strokes(gp, g_object_get_data(G_OBJECT(widget), "keystrokes"));
+}
+
 static void remmina_protocol_widget_send_clip_strokes(GtkClipboard *clipboard, const gchar *clip_text, gpointer data)
 {
 	TRACE_CALL(__func__);
 	RemminaProtocolWidget *gp = REMMINA_PROTOCOL_WIDGET(data);
-	if (clip_text == NULL){
-		return;
+	if (clip_text) {
+		g_autofree gchar *text = g_utf8_normalize(clip_text, -1, G_NORMALIZE_DEFAULT_COMPOSE);
+		remmina_protocol_widget_send_strokes(gp, text);
 	}
-	gchar *text = g_utf8_normalize(clip_text, -1, G_NORMALIZE_DEFAULT_COMPOSE);
-	guint *keyvals;
-	gint i;
-	GdkKeymap *keymap = gdk_keymap_get_for_display(gdk_display_get_default());
-	gunichar character;
-	guint keyval;
-	GdkKeymapKey *keys;
-	gint n_keys;
-
-	/* Single keystroke replace */
-	typedef struct _KeystrokeReplace {
-		gchar * search;
-		gchar * replace;
-		guint	keyval;
-	} KeystrokeReplace;
-	/* Special characters to replace */
-	KeystrokeReplace text_replaces[] =
-	{
-		{ "\\n",  "\n", GDK_KEY_Return	  },
-		{ "\\t",  "\t", GDK_KEY_Tab	  },
-		{ "\\b",  "\b", GDK_KEY_BackSpace },
-		{ "\\e",  "\e", GDK_KEY_Escape	  },
-		{ "\\\\", "\\", GDK_KEY_backslash },
-		{ NULL,	  NULL, 0		  }
-	};
-
-	if (remmina_protocol_widget_plugin_receives_keystrokes(gp)) {
-		if (text) {
-			/* Replace special characters */
-			for (i = 0; text_replaces[i].replace; i++) {
-				REMMINA_DEBUG("Text clipboard before replacement is \'%s\'", text);
-				text = g_strdup(remmina_public_str_replace_in_place(text,
-										    text_replaces[i].search,
-										    text_replaces[i].replace));
-				REMMINA_DEBUG("Text clipboard after replacement is \'%s\'", text);
-			}
-			gchar *iter = text;
-			REMMINA_DEBUG("Iter: %s", iter),
-			keyvals = (guint *)g_malloc(3);
-			while (TRUE) {
-				/* Process each character in the keystrokes */
-				character = g_utf8_get_char_validated(iter, -1);
-				REMMINA_DEBUG("Char: U+%04" G_GINT32_FORMAT"X", character);
-				if (character == 0)
-					break;
-				keyval = gdk_unicode_to_keyval(character);
-				REMMINA_DEBUG("Keyval: %u", keyval);
-				/* Replace all the special character with its keyval */
-				for (i = 0; text_replaces[i].replace; i++) {
-					if (character == text_replaces[i].replace[0]) {
-						keys = g_new0(GdkKeymapKey, 1);
-						keyval = text_replaces[i].keyval;
-						REMMINA_DEBUG("Special Keyval: %u", keyval);
-						/* A special character was generated, no keyval lookup needed */
-						character = 0;
-						break;
-					}
-				}
-				/* Decode character if it’s not a special character */
-				if (character) {
-					/* get keyval without modifications */
-					if (!gdk_keymap_get_entries_for_keyval(keymap, keyval, &keys, &n_keys)) {
-						REMMINA_WARNING("keyval 0x%04x has no keycode!", keyval);
-						iter = g_utf8_find_next_char(iter, NULL);
-						continue;
-					}
-				}
-				/* Add modifier keys */
-				n_keys = 0;
-				if (keys->level & 1)
-					keyvals[n_keys++] = GDK_KEY_Shift_L;
-				if (keys->level & 2)
-					keyvals[n_keys++] = GDK_KEY_Alt_R;
-				/*
-				 * @fixme heap buffer overflow
-				 * In some cases, for example sending \t as the only sequence
-				 * may lead to a buffer overflow
-				 */
-				keyvals[n_keys++] = keyval;
-				/* Send keystroke to the plugin */
-				gp->priv->plugin->send_keystrokes(gp, keyvals, n_keys);
-				g_free(keys);
-				/* Process next character in the keystrokes */
-				iter = g_utf8_find_next_char(iter, NULL);
-			}
-			g_free(keyvals);
-		}
-		g_free(text);
-	}
-	return;
+	g_object_unref(gp);
 }
 
-void remmina_protocol_widget_send_clipboard(RemminaProtocolWidget *gp, GObject*widget)
+void remmina_protocol_widget_send_clipboard(RemminaProtocolWidget *gp, GObject *widget)
 {
 	TRACE_CALL(__func__);
-	GtkClipboard *clipboard;
-
-	clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-
-	/* Request the contents of the clipboard, contents_received will be
-	 * called when we do get the contents.
-	 */
-	gtk_clipboard_request_text(clipboard,
-				   remmina_protocol_widget_send_clip_strokes, gp);
+	gtk_clipboard_request_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
+		remmina_protocol_widget_send_clip_strokes, g_object_ref(gp));
 }
 
 gboolean remmina_protocol_widget_plugin_screenshot(RemminaProtocolWidget *gp, RemminaPluginScreenshotData *rpsd)
