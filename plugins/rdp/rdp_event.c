@@ -221,44 +221,28 @@ static void remmina_rdp_event_release_all_keys(RemminaProtocolWidget *gp)
 	g_array_set_size(rfi->pressed_keys, 0);
 }
 
-static void remmina_rdp_event_release_key(RemminaProtocolWidget *gp, RemminaPluginRdpEvent rdp_event)
-{
-	TRACE_CALL(__func__);
-	gint i;
-	rfContext *rfi = GET_PLUGIN_DATA(gp);
-	RemminaPluginRdpEvent rdp_event_2 = { 0 };
-
-	rdp_event_2.type = REMMINA_RDP_EVENT_TYPE_SCANCODE;
-
-	if ((rdp_event.type == REMMINA_RDP_EVENT_TYPE_SCANCODE ||
-	     rdp_event.type == REMMINA_RDP_EVENT_TYPE_SCANCODE_UNICODE) &&
-	    rdp_event.key_event.up) {
-		/* Unregister the keycode only */
-		for (i = 0; i < rfi->pressed_keys->len; i++) {
-			rdp_event_2 = g_array_index(rfi->pressed_keys, RemminaPluginRdpEvent, i);
-
-			if (rdp_event_2.key_event.key_code == rdp_event.key_event.key_code &&
-			    rdp_event_2.key_event.unicode_code == rdp_event.key_event.unicode_code &&
-			    rdp_event_2.key_event.extended == rdp_event.key_event.extended &&
-				rdp_event_2.key_event.extended1 == rdp_event.key_event.extended1) {
-				g_array_remove_index_fast(rfi->pressed_keys, i);
-				break;
-			}
-		}
-	}
-}
-
 static void keypress_list_add(RemminaProtocolWidget *gp, RemminaPluginRdpEvent rdp_event)
 {
 	TRACE_CALL(__func__);
 	rfContext *rfi = GET_PLUGIN_DATA(gp);
 
-	if (!rdp_event.key_event.key_code)
+	if (!rdp_event.key_event.key_code && !rdp_event.key_event.unicode_code)
 		return;
 
-	if (rdp_event.key_event.up)
-		remmina_rdp_event_release_key(gp, rdp_event);
-	else
+	for (guint i = 0; i < rfi->pressed_keys->len; i++) {
+		RemminaPluginRdpEvent pressed = g_array_index(rfi->pressed_keys, RemminaPluginRdpEvent, i);
+		if (pressed.type == rdp_event.type &&
+		    pressed.key_event.key_code == rdp_event.key_event.key_code &&
+		    pressed.key_event.unicode_code == rdp_event.key_event.unicode_code &&
+		    pressed.key_event.extended == rdp_event.key_event.extended &&
+		    pressed.key_event.extended1 == rdp_event.key_event.extended1) {
+			if (rdp_event.key_event.up)
+				g_array_remove_index_fast(rfi->pressed_keys, i);
+			return;
+		}
+	}
+
+	if (!rdp_event.key_event.up)
 		g_array_append_val(rfi->pressed_keys, rdp_event);
 }
 
@@ -984,7 +968,7 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 	guint32 unicode_keyval;
 	guint16 hardware_keycode;
 	rfContext *rfi = GET_PLUGIN_DATA(gp);
-	RemminaPluginRdpEvent rdp_event;
+	RemminaPluginRdpEvent rdp_event = { 0 };
 	RemminaPluginRdpKeymapEntry *kep;
 	RemminaFile *remminafile;
 	DWORD scancode = 0;
@@ -1066,7 +1050,7 @@ static gboolean remmina_rdp_event_on_key(GtkWidget *widget, GdkEventKey *event, 
 			 * - All keycodes not translatable to unicode chars, as keycode
 			 * - The rest as Unicode char
 			 */
-			if (event->keyval >= 0xfe00 ||                                                  // Arrows, Shift, Alt, Fn, num keypad…
+			if ((event->keyval >= 0xfe00 && event->keyval <= 0xffff) ||                                                  // Arrows, Shift, Alt, Fn, num keypad…
 			    event->keyval == GDK_KEY_space ||                                           // Spacebar
 			    unicode_keyval == 0 ||                                                      // Impossible to translate
 			    (event->state & (GDK_MOD1_MASK | GDK_CONTROL_MASK | GDK_SUPER_MASK)) != 0   // A modifier not recognized by gdk_keyval_to_unicode()

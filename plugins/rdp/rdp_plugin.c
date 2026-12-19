@@ -294,7 +294,13 @@ static BOOL rf_process_event_queue(RemminaProtocolWidget *gp)
 			 * TS_UNICODE_KEYBOARD_EVENT RDP message, see https://msdn.microsoft.com/en-us/library/cc240585.aspx
 			 */
 			flags = event->key_event.up ? KBD_FLAGS_RELEASE : KBD_FLAGS_DOWN;
-			input->UnicodeKeyboardEvent(input, flags, event->key_event.unicode_code);
+			if (event->key_event.unicode_code <= 0xffff) {
+				input->UnicodeKeyboardEvent(input, flags, event->key_event.unicode_code);
+			} else {
+				UINT32 code = event->key_event.unicode_code - 0x10000;
+				input->UnicodeKeyboardEvent(input, flags, 0xd800 | (code >> 10));
+				input->UnicodeKeyboardEvent(input, flags, 0xdc00 | (code & 0x3ff));
+			}
 			break;
 
 		case REMMINA_RDP_EVENT_TYPE_MOUSE:
