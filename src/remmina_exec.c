@@ -234,6 +234,37 @@ static void remmina_exec_autostart_cb(RemminaFile *remminafile, gpointer user_da
 
 }
 
+static int remmina_exec_warning(){
+	GtkBuilder *dlgbuilder = NULL;
+	GtkWidget *dlg;
+	GtkWidget *dsa;
+	GError *err = NULL;
+	dlgbuilder = gtk_builder_new();
+	gtk_builder_add_from_resource (dlgbuilder, "/org/remmina/Remmina/src/../data/ui/remmina_exec_info_dialog.glade", &err);
+	if (err != NULL) {
+		g_print("Error adding build from resource. Error: %s", err->message);
+		g_error_free(err);
+		return -1;
+	}
+	if (dlgbuilder) {
+		dsa = GTK_WIDGET(gtk_builder_get_object(dlgbuilder, "dontshowagain"));
+		dlg = GTK_WIDGET(gtk_builder_get_object(dlgbuilder, "ExecInfoDlg"));
+		gtk_builder_connect_signals(dlgbuilder, NULL);
+		int result = gtk_dialog_run(GTK_DIALOG(dlg));
+		remmina_pref_set_value("do_not_show_file_warning", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(dsa)) ? "1" : "0");
+		remmina_pref_save();
+		gtk_widget_destroy(dlg);
+		gtk_widget_destroy(dsa);
+		g_object_unref(dlgbuilder);
+
+		if (result != 2) { // 2 if accepted the risk to continue
+			return -1;
+		}
+		return 0;
+	}
+	return -1;
+}
+
 static void remmina_exec_connect(const gchar *data)
 {
 	TRACE_CALL(__func__);
@@ -280,6 +311,11 @@ static void remmina_exec_connect(const gchar *data)
 	if (strncmp("file://", data, 7) == 0) {
 		gchar *filename = g_filename_from_uri (data, NULL, &error);
 		if (filename != NULL) {
+			if (!remmina_pref_get_boolean("do_not_show_file_warning")){
+				if (remmina_exec_warning() != 0){
+					return;
+				}
+			}
 			rcw_open_from_filename(filename);
 		} else {
 			REMMINA_DEBUG ("Opening URI %s failed with error %s", data, error->message);
@@ -289,6 +325,11 @@ static void remmina_exec_connect(const gchar *data)
 	}
 
 	if (protocol == NULL) {
+		if (!remmina_pref_get_boolean("do_not_show_file_warning")){
+			if (remmina_exec_warning() != 0){
+				return;
+			}
+		}
 		rcw_open_from_filename(data);
 		return;
 	}

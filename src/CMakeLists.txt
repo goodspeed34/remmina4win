@@ -148,6 +148,7 @@ set(RESOURCE_LIST
     ${CMAKE_CURRENT_SOURCE_DIR}/../data/ui/remmina_search.glade
     ${CMAKE_CURRENT_SOURCE_DIR}/../data/ui/remmina_search_popover.glade
     ${CMAKE_CURRENT_SOURCE_DIR}/../data/ui/remmina_snap_info_dialog.glade
+    ${CMAKE_CURRENT_SOURCE_DIR}/../data/ui/remmina_exec_info_dialog.glade
     ${CMAKE_CURRENT_SOURCE_DIR}/../data/ui/remmina_spinner.glade
     ${CMAKE_CURRENT_SOURCE_DIR}/../data/ui/remmina_string_list.glade
     ${CMAKE_CURRENT_SOURCE_DIR}/../data/ui/remmina_unlock.glade)
