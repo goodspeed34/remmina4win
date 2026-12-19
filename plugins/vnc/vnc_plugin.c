@@ -67,6 +67,14 @@
 
 static RemminaPluginService *remmina_plugin_service = NULL;
 
+static gboolean remmina_plugin_vnc_close_connection(RemminaProtocolWidget *gp);
+
+static void remmina_plugin_vnc_schedule_close(RemminaProtocolWidget *gp)
+{
+	g_idle_add_full(G_PRIORITY_DEFAULT, (GSourceFunc)remmina_plugin_vnc_close_connection,
+		g_object_ref(gp), g_object_unref);
+}
+
 static gboolean remmina_plugin_vnc_init_event_pipe(rfbSocket pipefd[2])
 {
 	pipefd[0] = pipefd[1] = RFB_INVALID_SOCKET;
@@ -629,7 +637,7 @@ static gboolean remmina_plugin_vnc_queue_draw_area_real(RemminaProtocolWidget *g
 	RemminaPluginVncData *gpdata = GET_PLUGIN_DATA(gp);
 	gint x, y, w, h;
 
-	if (GTK_IS_WIDGET(gp) && gpdata->connected) {
+	if (GTK_IS_WIDGET(gp) && g_atomic_int_get(&gpdata->connected)) {
 		LOCK_BUFFER(FALSE)
 		x = gpdata->queuedraw_x;
 		y = gpdata->queuedraw_y;
@@ -806,7 +814,7 @@ static gboolean remmina_plugin_vnc_queue_cuttext(gpointer data)
 	RemminaProtocolWidget *gp = param->gp;
 	RemminaPluginVncData *gpdata = GET_PLUGIN_DATA(gp);
 
-	if (gpdata->connected && g_strcmp0(param->text, gpdata->clipboard_text) != 0) {
+	if (g_atomic_int_get(&gpdata->connected) && g_strcmp0(param->text, gpdata->clipboard_text) != 0) {
 		g_free(gpdata->clipboard_text);
 		gpdata->clipboard_text = g_strdup(param->text);
 		gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), param->text, -1);
@@ -872,7 +880,7 @@ remmina_plugin_vnc_rfb_password(rfbClient *cl)
 									NULL,
 									NULL);
 		if (ret != GTK_RESPONSE_OK) {
-			gpdata->connected = FALSE;
+			g_atomic_int_set(&gpdata->connected, FALSE);
 			return NULL;
 		}
 		pwd = remmina_plugin_service->protocol_plugin_init_get_password(gp);
@@ -938,7 +946,7 @@ remmina_plugin_vnc_rfb_credential(rfbClient *cl, int credentialType)
 			} else {
 				g_free(cred);
 				cred = NULL;
-				gpdata->connected = FALSE;
+				g_atomic_int_set(&gpdata->connected, FALSE);
 			}
 		}
 		break;
@@ -964,7 +972,7 @@ remmina_plugin_vnc_rfb_credential(rfbClient *cl, int credentialType)
 			} else {
 				g_free(cred);
 				cred = NULL;
-				gpdata->connected = FALSE;
+				g_atomic_int_set(&gpdata->connected, FALSE);
 			}
 		}
 		break;
@@ -1188,7 +1196,7 @@ static gboolean remmina_plugin_vnc_incoming_connection(RemminaProtocolWidget *gp
 	FD_SET(gpdata->vnc_event_pipe[0], &fds);
 
 	if (select((int)(MAX(gpdata->listen_sock, gpdata->vnc_event_pipe[0]) + 1), &fds, NULL, NULL, NULL) <= 0 ||
-	    !gpdata->connected || !FD_ISSET(gpdata->listen_sock, &fds)) {
+	    !g_atomic_int_get(&gpdata->connected) || !FD_ISSET(gpdata->listen_sock, &fds)) {
 		rfbCloseSocket(gpdata->listen_sock);
 		return FALSE;
 	}
@@ -1212,8 +1220,8 @@ static gboolean remmina_plugin_vnc_main_loop(RemminaProtocolWidget *gp)
 	fd_set fds;
 	struct timeval timeout;
 
-	if (!gpdata->connected) {
-		gpdata->running = FALSE;
+	if (!g_atomic_int_get(&gpdata->connected)) {
+		g_atomic_int_set(&gpdata->running, FALSE);
 		return FALSE;
 	}
 
@@ -1246,8 +1254,8 @@ static gboolean remmina_plugin_vnc_main_loop(RemminaProtocolWidget *gp)
 			return TRUE;
 		goto disconnected;
 	}
-	if (!gpdata->connected)
-		return FALSE;
+	if (!g_atomic_int_get(&gpdata->connected))
+		goto disconnected;
 
 	if (FD_ISSET(gpdata->vnc_event_pipe[0], &fds))
 		remmina_plugin_vnc_process_vnc_event(gp);
@@ -1265,11 +1273,12 @@ handle_buffered:
 	return TRUE;
 
 disconnected:
-	gpdata->running = FALSE;
-	if (gpdata->connected && !remmina_plugin_service->protocol_plugin_is_closed(gp)) {
+	if (g_atomic_int_get(&gpdata->connected) && !remmina_plugin_service->protocol_plugin_is_closed(gp)) {
 		remmina_plugin_service->protocol_plugin_set_error(gp, _("Connection to the VNC server was lost."));
-		remmina_plugin_service->protocol_plugin_signal_connection_closed(gp);
 	}
+	g_atomic_int_set(&gpdata->connected, FALSE);
+	g_atomic_int_set(&gpdata->running, FALSE);
+	remmina_plugin_vnc_schedule_close(gp);
 	return FALSE;
 }
 
@@ -1286,14 +1295,14 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 #endif
 	
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
-	gpdata->running = TRUE;
+	g_atomic_int_set(&gpdata->running, TRUE);
 
 	RemminaPluginVncLogState *state = remmina_plugin_vnc_get_log_state();
 
 	gint colordepth = remmina_plugin_service->file_get_int(remminafile, "colordepth", 32);
 	gint quality = remmina_plugin_service->file_get_int(remminafile, "quality", 9);
 
-	while (gpdata->connected) {
+	while (g_atomic_int_get(&gpdata->connected)) {
 		gpdata->auth_called = FALSE;
 		state->error[0] = '\0';
 
@@ -1301,7 +1310,7 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 
 		if (host == NULL) {
 			REMMINA_PLUGIN_DEBUG("host is null");
-			gpdata->connected = FALSE;
+			g_atomic_int_set(&gpdata->connected, FALSE);
 			break;
 		}
 
@@ -1367,12 +1376,12 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 				cl->listenPort = remmina_plugin_service->file_get_int(remminafile, "listenport", 5500);
 
 			if (!remmina_plugin_vnc_incoming_connection(gp, cl)) {
-				if (gpdata->connected)
+				if (g_atomic_int_get(&gpdata->connected))
 					remmina_plugin_service->protocol_plugin_set_error(gp, _("Could not accept the incoming VNC connection."));
 				rfbClientCleanup(cl);
 				g_free(host);
 				cl = NULL;
-				gpdata->connected = FALSE;
+				g_atomic_int_set(&gpdata->connected, FALSE);
 				break;
 			}
 		} else {
@@ -1471,13 +1480,13 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 		/* If the authentication is not called, it has to be a fatal error and must quit */
 		if (!gpdata->auth_called) {
 			REMMINA_PLUGIN_DEBUG("Client not authenticated");
-			gpdata->connected = FALSE;
+			g_atomic_int_set(&gpdata->connected, FALSE);
 			break;
 		}
 
 		/* vnc4server reports "already in use" after authentication. Workaround here */
 		if (strstr(state->error, "The server is already in use")) {
-			gpdata->connected = FALSE;
+			g_atomic_int_set(&gpdata->connected, FALSE);
 			gpdata->auth_called = FALSE;
 			break;
 		}
@@ -1485,7 +1494,7 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 		   libvncclient/sockets.c. */
 		if (strstr(state->error, "read (") || strstr(state->error, "select\n") ||
 			strstr(state->error, "write\n") || strstr(state->error, "Connection timed out")) {
-			gpdata->connected = FALSE;
+			g_atomic_int_set(&gpdata->connected, FALSE);
 			gpdata->auth_called = FALSE;
 			break;
 		}
@@ -1493,7 +1502,7 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 		/* Otherwise, it’s a password error. Try to clear saved password if any */
 		remmina_plugin_service->file_set_string(remminafile, "password", NULL);
 
-		if (!gpdata->connected)
+		if (!g_atomic_int_get(&gpdata->connected))
 			break;
 
 		remmina_plugin_service->protocol_plugin_init_show_retry(gp);
@@ -1504,7 +1513,7 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 		gpdata->auth_first = FALSE;
 	}
 
-	if (!gpdata->connected) {
+	if (!g_atomic_int_get(&gpdata->connected)) {
 		REMMINA_PLUGIN_DEBUG("Client not connected with error: %s", state->error);
 		if (cl && !gpdata->auth_called && !(remmina_plugin_service->protocol_plugin_has_error(gp))){
 			if (remmina_plugin_service->file_get_int(remminafile, "closeonfailure", FALSE)){
@@ -1515,9 +1524,9 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 			}
 		}
 			
-		gpdata->running = FALSE;
+		g_atomic_int_set(&gpdata->running, FALSE);
 
-		remmina_plugin_service->protocol_plugin_signal_connection_closed(gp);
+		remmina_plugin_vnc_schedule_close(gp);
 
 		return FALSE;
 	}
@@ -1535,7 +1544,7 @@ static gboolean remmina_plugin_vnc_main(RemminaProtocolWidget *gp)
 	if (gpdata->thread) {
 		while (remmina_plugin_vnc_main_loop(gp)) {
 		}
-		gpdata->running = FALSE;
+		g_atomic_int_set(&gpdata->running, FALSE);
 	} else {
 		IDLE_ADD((GSourceFunc)remmina_plugin_vnc_main_loop, gp);
 	}
@@ -1580,7 +1589,7 @@ static gboolean remmina_plugin_vnc_on_motion(GtkWidget *widget, GdkEventMotion *
 	RemminaFile *remminafile;
 	RemminaPluginVncCoordinates coordinates;
 
-	if (!gpdata->connected || !gpdata->client)
+	if (!g_atomic_int_get(&gpdata->connected) || !gpdata->client)
 		return FALSE;
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 	if (remmina_plugin_service->file_get_int(remminafile, "viewonly", FALSE))
@@ -1600,7 +1609,7 @@ static gboolean remmina_plugin_vnc_on_button(GtkWidget *widget, GdkEventButton *
 	RemminaPluginVncCoordinates coordinates;
 	gint mask;
 
-	if (!gpdata->connected || !gpdata->client)
+	if (!g_atomic_int_get(&gpdata->connected) || !gpdata->client)
 		return FALSE;
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 	if (remmina_plugin_service->file_get_int(remminafile, "viewonly", FALSE))
@@ -1644,7 +1653,7 @@ static gboolean remmina_plugin_vnc_on_scroll(GtkWidget *widget, GdkEventScroll *
 	RemminaPluginVncCoordinates coordinates;
 	gint mask;
 
-	if (!gpdata->connected || !gpdata->client)
+	if (!g_atomic_int_get(&gpdata->connected) || !gpdata->client)
 		return FALSE;
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 	if (remmina_plugin_service->file_get_int(remminafile, "viewonly", FALSE))
@@ -1731,7 +1740,7 @@ static gboolean remmina_plugin_vnc_on_key(GtkWidget *widget, GdkEventKey *event,
 	guint event_keyval;
 	guint keyval;
 
-	if (!gpdata->connected || !gpdata->client)
+	if (!g_atomic_int_get(&gpdata->connected) || !gpdata->client)
 		return FALSE;
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 	if (remmina_plugin_service->file_get_int(remminafile, "viewonly", FALSE))
@@ -1776,7 +1785,7 @@ static void remmina_plugin_vnc_on_cuttext_request(GtkClipboard *clipboard, const
 {
 	TRACE_CALL(__func__);
 	RemminaPluginVncData *gpdata = GET_PLUGIN_DATA(gp);
-	if (gpdata->connected && gpdata->client && text && g_strcmp0(text, gpdata->clipboard_text) != 0) {
+	if (g_atomic_int_get(&gpdata->connected) && gpdata->client && text && g_strcmp0(text, gpdata->clipboard_text) != 0) {
 		g_free(gpdata->clipboard_text);
 		gpdata->clipboard_text = g_strdup(text);
 		remmina_plugin_vnc_event_push(gp, REMMINA_PLUGIN_VNC_EVENT_CUTTEXT, (gpointer)text, NULL, NULL);
@@ -1790,7 +1799,7 @@ static void remmina_plugin_vnc_on_cuttext(GtkClipboard *clipboard, GdkEvent *eve
 	RemminaPluginVncData *gpdata = GET_PLUGIN_DATA(gp);
 	RemminaFile *remminafile;
 
-	if (!gpdata->connected || !gpdata->client)
+	if (!g_atomic_int_get(&gpdata->connected) || !gpdata->client)
 		return;
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 	if (remmina_plugin_service->file_get_int(remminafile, "viewonly", FALSE))
@@ -1828,10 +1837,10 @@ static gboolean remmina_plugin_vnc_open_connection(RemminaProtocolWidget *gp)
 
 	remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
 
-	gpdata->connected = TRUE;
+	g_atomic_int_set(&gpdata->connected, TRUE);
 	if (gpdata->vnc_event_pipe[0] == RFB_INVALID_SOCKET) {
 		remmina_plugin_service->protocol_plugin_set_error(gp, _("Could not initialize VNC event notification"));
-		gpdata->connected = FALSE;
+		g_atomic_int_set(&gpdata->connected, FALSE);
 		return FALSE;
 	}
 	gchar *server;
@@ -1853,6 +1862,7 @@ static gboolean remmina_plugin_vnc_open_connection(RemminaProtocolWidget *gp)
 							     "owner-change", G_CALLBACK(remmina_plugin_vnc_on_cuttext), gp);
 
 
+	g_atomic_int_set(&gpdata->running, TRUE);
 	if (pthread_create(&gpdata->thread, NULL, remmina_plugin_vnc_main_thread, gp)) {
 		/* I don’t think this will ever happen… */
 		g_print("Could not initialize pthread. Falling back to non-thread mode…\n");
@@ -1879,10 +1889,18 @@ static gboolean remmina_plugin_vnc_open_connection(RemminaProtocolWidget *gp)
 	return TRUE;
 }
 
-static gboolean remmina_plugin_vnc_close_connection_timeout(RemminaProtocolWidget *gp)
+static gboolean remmina_plugin_vnc_close_connection_timeout(gpointer data)
 {
 	TRACE_CALL(__func__);
+	RemminaProtocolWidget *gp = data;
 	RemminaPluginVncData *gpdata = GET_PLUGIN_DATA(gp);
+
+	if (g_atomic_int_get(&gpdata->running))
+		return G_SOURCE_CONTINUE;
+	if (gpdata->thread) {
+		pthread_join(gpdata->thread, NULL);
+		gpdata->thread = 0;
+	}
 
 	gchar *server;
 	gint port;
@@ -1895,10 +1913,6 @@ static gboolean remmina_plugin_vnc_close_connection_timeout(RemminaProtocolWidge
 
 	REMMINA_PLUGIN_AUDIT(_("Disconnected from %s:%d via VNC"), server, port);
 	g_free(server), server = NULL;
-
-	/* wait until the running attribute is set to false by the VNC thread */
-	if (gpdata->running)
-		return TRUE;
 
 	/* unregister the clipboard monitor */
 	if (gpdata->clipboard_handler) {
@@ -1960,12 +1974,12 @@ static gboolean remmina_plugin_vnc_close_connection(RemminaProtocolWidget *gp)
 	if (gpdata->closing)
 		return FALSE;
 	gpdata->closing = TRUE;
-	gpdata->connected = FALSE;
+	g_atomic_int_set(&gpdata->connected, FALSE);
 
 	if (gpdata->thread) {
-		remmina_plugin_vnc_notify_event(gpdata);
 		if (gpdata->client) {
 			rfbClient *cl = gpdata->client;
+			remmina_plugin_vnc_notify_event(gpdata);
 			if (cl->sock != RFB_INVALID_SOCKET) {
 #ifdef G_OS_WIN32
 				shutdown(cl->sock, SD_BOTH);
@@ -1973,15 +1987,20 @@ static gboolean remmina_plugin_vnc_close_connection(RemminaProtocolWidget *gp)
 				shutdown(cl->sock, SHUT_RDWR);
 #endif
 			}
+		} else if (gpdata->listen_sock != RFB_INVALID_SOCKET) {
+			remmina_plugin_vnc_notify_event(gpdata);
+		} else if (g_atomic_int_get(&gpdata->running)) {
+			pthread_cancel(gpdata->thread);
+			pthread_join(gpdata->thread, NULL);
+			gpdata->thread = 0;
+			g_atomic_int_set(&gpdata->running, FALSE);
 		}
-		pthread_cancel(gpdata->thread);
-		pthread_join(gpdata->thread, NULL);
-		gpdata->thread = 0;
-		gpdata->running = FALSE;
-		remmina_plugin_vnc_close_connection_timeout(gp);
-	} else {
-		g_timeout_add(200, (GSourceFunc)remmina_plugin_vnc_close_connection_timeout, gp);
 	}
+	if (!g_atomic_int_get(&gpdata->running))
+		remmina_plugin_vnc_close_connection_timeout(gp);
+	else
+		g_timeout_add_full(G_PRIORITY_DEFAULT, 50, remmina_plugin_vnc_close_connection_timeout,
+			g_object_ref(gp), g_object_unref);
 
 	return FALSE;
 }
