@@ -1872,7 +1872,9 @@ static gboolean remmina_plugin_vnc_open_connection(RemminaProtocolWidget *gp)
 
 	raw_server = remmina_plugin_service->file_get_string(remminafile, "server");
 
-	if (raw_server && strstr(raw_server, "unix://") == raw_server) {
+	if (!raw_server || !*raw_server) {
+		REMMINA_PLUGIN_AUDIT(_("Listening for an incoming VNC connection."));
+	} else if (g_str_has_prefix(raw_server, "unix://")) {
 		REMMINA_PLUGIN_AUDIT(_("Connected to %s via VNC"), raw_server);
 	} else {
 		remmina_plugin_service->get_server_port(raw_server,
@@ -1902,17 +1904,18 @@ static gboolean remmina_plugin_vnc_close_connection_timeout(gpointer data)
 		gpdata->thread = 0;
 	}
 
-	gchar *server;
-	gint port;
-
 	RemminaFile *remminafile = remmina_plugin_service->protocol_plugin_get_file(gp);
-	remmina_plugin_service->get_server_port(remmina_plugin_service->file_get_string(remminafile, "server"),
-			VNC_DEFAULT_PORT,
-			&server,
-			&port);
-
-	REMMINA_PLUGIN_AUDIT(_("Disconnected from %s:%d via VNC"), server, port);
-	g_free(server), server = NULL;
+	const gchar *raw_server = remmina_plugin_service->file_get_string(remminafile, "server");
+	if (!raw_server || !*raw_server) {
+		REMMINA_PLUGIN_AUDIT(_("Disconnected from incoming VNC connection."));
+	} else if (g_str_has_prefix(raw_server, "unix://")) {
+		REMMINA_PLUGIN_AUDIT(_("Disconnected from %s via VNC"), raw_server);
+	} else {
+		g_autofree gchar *server = NULL;
+		gint port = VNC_DEFAULT_PORT;
+		remmina_plugin_service->get_server_port(raw_server, VNC_DEFAULT_PORT, &server, &port);
+		REMMINA_PLUGIN_AUDIT(_("Disconnected from %s:%d via VNC"), server, port);
+	}
 
 	/* unregister the clipboard monitor */
 	if (gpdata->clipboard_handler) {

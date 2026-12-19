@@ -1945,6 +1945,9 @@ void remmina_protocol_widget_panel_show_listen(RemminaProtocolWidget *gp, gint p
 	g_free(s);
 	gp->priv->listen_message_panel = mp;
 	rco_show_message_panel(gp->cnnobj, mp);
+	GtkWidget *window = gtk_widget_get_toplevel(GTK_WIDGET(mp));
+	if (GTK_IS_WINDOW(window))
+		gtk_window_present(GTK_WINDOW(window));
 }
 
 void remmina_protocol_widget_panel_show_retry(RemminaProtocolWidget *gp)
