@@ -22,13 +22,25 @@ build_dir=$(cd "$build_dir" && pwd)
 stage_dir=$(cd "$stage_dir" && pwd)
 export PATH="$prefix/bin:$PATH"
 
+vnc_prefix=
+vnc_args=(-ULIBVNCSERVER_INCLUDE_DIR -ULIBVNCSERVER_LIBRARY -ULIBVNCCLIENT_LIBRARY)
+if [[ $(pkg-config --modversion libvncclient) == 0.9.15 ]]; then
+    bash scripts/build-windows-vncclient.sh
+    vnc_prefix="$source_dir/build/windows-deps/libvncserver"
+    vnc_args=(
+        "-DLIBVNCSERVER_INCLUDE_DIR=$(cygpath -m "$vnc_prefix/include")"
+        "-DLIBVNCSERVER_LIBRARY=$(cygpath -m "$vnc_prefix/lib/libvncserver.dll.a")"
+        "-DLIBVNCCLIENT_LIBRARY=$(cygpath -m "$vnc_prefix/lib/libvncclient.dll.a")"
+    )
+fi
+
 cmake -S "$source_dir" -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$(cygpath -m "$prefix")" \
     -DCMAKE_INSTALL_PREFIX="$(cygpath -m "$stage_dir")" \
     -DWITH_FREERDP3=ON -DWITH_LIBVNCSERVER=ON -DWITH_SPICE=ON \
     -DWITH_SSE2=ON -DWITH_TRACE_CALLS=OFF -DWITH_WINDOWS_TESTS=OFF \
-    -DWITH_NEWS=OFF -DWITH_STATS=OFF -DWITH_TIP=OFF
+    -DWITH_NEWS=OFF -DWITH_STATS=OFF -DWITH_TIP=OFF "${vnc_args[@]}"
 cmake --build "$build_dir" --parallel "${JOBS:-4}"
 cmake --install "$build_dir" --component Unspecified --strip
 
@@ -85,6 +97,9 @@ for ((i = 0; i < ${#binaries[@]}; i++)); do
         esac
         if [[ -f $stage_dir/bin/$dll ]]; then
             continue
+        elif [[ -n $vnc_prefix && -f $vnc_prefix/bin/$dll ]]; then
+            cp "$vnc_prefix/bin/$dll" "$stage_dir/bin/"
+            binaries+=("$stage_dir/bin/$dll")
         elif [[ -f $prefix/bin/$dll ]]; then
             cp "$prefix/bin/$dll" "$stage_dir/bin/"
             binaries+=("$stage_dir/bin/$dll")
@@ -98,6 +113,9 @@ done
 mkdir -p "$stage_dir/share/licenses"
 cp -r "$prefix/share/licenses/." "$stage_dir/share/licenses/"
 cp COPYING LICENSE LICENSE.OpenSSL AUTHORS README.windows.md "$stage_dir/"
+if [[ -n $vnc_prefix ]]; then
+    cp packaging/windows/patches/libvncserver-0.9.15-winsock-tls.patch "$stage_dir/share/licenses/"
+fi
 {
     git rev-parse HEAD
     gcc --version | sed -n '1p'
@@ -105,6 +123,11 @@ cp COPYING LICENSE LICENSE.OpenSSL AUTHORS README.windows.md "$stage_dir/"
     for library in gtk+-3.0 freerdp3 libvncclient spice-client-gtk-3.0 gstreamer-1.0; do
         printf '%s %s\n' "$library" "$(pkg-config --modversion "$library")"
     done
+    if [[ -n $vnc_prefix ]]; then
+        printf 'LibVNCServer source: %s (https://github.com/LibVNC/libvncserver)\n' \
+            "$(git -C "$source_dir/build/windows-deps/libvncserver-src" rev-parse HEAD)"
+        printf 'LibVNCServer patch: libvncserver-0.9.15-winsock-tls.patch\n'
+    fi
 } > "$stage_dir/BUILD-INFO.txt"
 
 cd "$(dirname "$stage_dir")"

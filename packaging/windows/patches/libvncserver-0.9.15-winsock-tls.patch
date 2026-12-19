@@ -1,0 +1,86 @@
+diff --git a/src/libvncclient/tls_gnutls.c b/src/libvncclient/tls_gnutls.c
+index 734976d..df0fdc4 100644
+--- a/src/libvncclient/tls_gnutls.c
++++ b/src/libvncclient/tls_gnutls.c
+@@ -22,6 +22,8 @@
+ #include <gnutls/x509.h>
+ #include <rfb/rfbclient.h>
+ #include <errno.h>
++#include <stdint.h>
++#include <limits.h>
+ #include "tls.h"
+ 
+ 
+@@ -153,7 +155,7 @@ InitializeTLS(void)
+  * libvncclient are linked to different versions of msvcrt.dll.
+  */
+ #ifdef WIN32
+-static void WSAtoTLSErrno(gnutls_session_t* session)
++static void WSAtoTLSErrno(gnutls_session_t session)
+ {
+   switch(WSAGetLastError()) {
+ #if (GNUTLS_VERSION_NUMBER >= 0x029901)
+@@ -189,13 +191,19 @@ PushTLS(gnutls_transport_ptr_t transport, const void *data, size_t len)
+ 
+   while (1)
+   {
++#ifdef WIN32
++    ret = send(client->sock, data, len > INT_MAX ? INT_MAX : (int)len, 0);
++#else
+     ret = write(client->sock, data, len);
++#endif
+     if (ret < 0)
+     {
+ #ifdef WIN32
+-      WSAtoTLSErrno((gnutls_session_t*)&client->tlsSession);
+-#endif
++      if (WSAGetLastError() == WSAEINTR) continue;
++      WSAtoTLSErrno((gnutls_session_t)client->tlsSession);
++#else
+       if (errno == EINTR) continue;
++#endif
+       return -1;
+     }
+     return ret;
+@@ -211,13 +219,19 @@ PullTLS(gnutls_transport_ptr_t transport, void *data, size_t len)
+ 
+   while (1)
+   {
++#ifdef WIN32
++    ret = recv(client->sock, data, len > INT_MAX ? INT_MAX : (int)len, 0);
++#else
+     ret = read(client->sock, data, len);
++#endif
+     if (ret < 0)
+     {
+ #ifdef WIN32
+-      WSAtoTLSErrno((gnutls_session_t*)&client->tlsSession);
+-#endif
++      if (WSAGetLastError() == WSAEINTR) continue;
++      WSAtoTLSErrno((gnutls_session_t)client->tlsSession);
++#else
+       if (errno == EINTR) continue;
++#endif
+       return -1;
+     }
+     return ret;
+@@ -232,14 +246,16 @@ PullTimeout(gnutls_transport_ptr_t transport, unsigned int timeout)
+ 
+   while (1)
+   {
+-    ret = gnutls_system_recv_timeout((gnutls_transport_ptr_t)(long)client->sock, timeout);
++    ret = gnutls_system_recv_timeout((gnutls_transport_ptr_t)(uintptr_t)client->sock, timeout);
+ 
+     if (ret < 0)
+     {
+ #ifdef WIN32
+-      WSAtoTLSErrno((gnutls_session_t*)&client->tlsSession);
+-#endif
++      if (WSAGetLastError() == WSAEINTR) continue;
++      WSAtoTLSErrno((gnutls_session_t)client->tlsSession);
++#else
+       if (errno == EINTR) continue;
++#endif
+     }
+     return ret;
+   }

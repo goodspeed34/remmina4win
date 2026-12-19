@@ -7,7 +7,7 @@ The native 64-bit Windows build uses GTK3, FreeRDP 3, LibVNCClient and SPICE GTK
 Open the MSYS2 **MINGW64** shell and install the following packages.
 
 ```sh
-pacman -S --needed mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,gtk3,freerdp,libvncserver,spice-gtk,gobject-introspection,gst-plugins-good,gst-plugins-bad,gst-libav,libsodium,json-glib,curl,gettext-tools,libgcrypt,openssl,pcre2,python,nsis}
+pacman -S --needed git mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,gtk3,freerdp,libvncserver,spice-gtk,gobject-introspection,gst-plugins-good,gst-plugins-bad,gst-libav,libsodium,json-glib,curl,gettext-tools,libgcrypt,gnutls,openssl,pcre2,python,nsis}
 ```
 
 From the Remmina source directory, run the release build and staging script.
@@ -17,6 +17,8 @@ bash scripts/build-windows.sh
 ```
 
 The script builds to `build/mingw64-release/`, stages the stripped Release application and its runtime DLLs in `build/remmina4win-x64/`, and creates `build/remmina4win-x64.zip` and, if NSIS is installed, `build/remmina4win-x64-setup.exe`. It retains the runtime dependency closure, including FreeRDP and SPICE video codecs and Windows audio backends. It also accepts separate build and staging directory arguments. Use a new staging directory for each package.
+
+For LibVNCClient 0.9.15, the release script builds a pinned upstream source revision with the Windows TLS transport fix in `build/windows-deps/`. The source checkout uses the configured Git proxy. The system MSYS2 packages remain untouched. The source revision and patch are included in the release build information and licenses. For manual development builds using this version, run `bash scripts/build-windows-vncclient.sh` first and configure CMake with `LIBVNCSERVER_INCLUDE_DIR`, `LIBVNCSERVER_LIBRARY` and `LIBVNCCLIENT_LIBRARY` pointing to the resulting private prefix's headers and import libraries.
 
 ## Run
 

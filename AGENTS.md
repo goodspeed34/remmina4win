@@ -32,7 +32,7 @@ cmake --install build
 ./build/stage/bin/remmina.exe
 ```
 
-Confirm RDP, VNC and SPICE load. Run `bash scripts/build-windows.sh` for a release ZIP and NSIS installer. Keep generated artifacts out of Git and retain the full runtime dependency closure.
+Confirm RDP, VNC and SPICE load. Run `bash scripts/build-windows.sh` for a release ZIP and NSIS installer. For LibVNCClient 0.9.15, use `scripts/build-windows-vncclient.sh` and the private headers and import libraries for TLS-capable development builds. Keep generated artifacts out of Git and retain the full runtime dependency closure.
 
 ## Coding Style
 

@@ -1,2 +1,4 @@
 scripts/build-windows.sh text eol=lf
 scripts/build-windows-installer.sh text eol=lf
+scripts/build-windows-vncclient.sh text eol=lf
+packaging/windows/patches/*.patch text eol=lf -whitespace
